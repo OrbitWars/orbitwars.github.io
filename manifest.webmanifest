@@ -1,0 +1,20 @@
+{
+  "name": "Orbit – Planeten erobern",
+  "short_name": "Orbit",
+  "description": "Echtzeit-Strategie im Weltall: Planeten besiedeln, Flotten schicken, die Galaxie erobern.",
+  "id": "/Orbit1/",
+  "start_url": "/Orbit1/",
+  "scope": "/Orbit1/",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#14295e",
+  "theme_color": "#14295e",
+  "lang": "de",
+  "categories": ["games"],
+  "icons": [
+    {"src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}
