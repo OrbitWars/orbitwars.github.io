@@ -1,0 +1,597 @@
+// Orbit – App: Menü, Konten, Online-Lobbys, Freunde, Clans, Rangliste
+import * as E from './engine.js';
+
+const SB_URL='https://vvclndyoemrmyfbjzoez.supabase.co';
+const SB_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZ2Y2xuZHlvZW1ybXlmYmp6b2V6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY3NTk3NjEsImV4cCI6MjExMjMzNTc2MX0.2WbcyevyMOeb4ml24yn3opFPauR2vSnz44NcnAWsl60';
+let sb=null;
+
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store={get(k,d=null){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+const settings=Object.assign({bots:3,diff:1,planets:30,hold:15,map:0,mode:'training'},store.get('orbit.settings',{}));
+const prefs=Object.assign({vib:true,fx:true},store.get('orbit.prefs',{}));
+E.opts.vib=prefs.vib;E.opts.fx=prefs.fx;
+const saveSet=()=>store.set('orbit.settings',settings);
+const AVCOL=['#46c8ff','#ff5d73','#ffb547','#a07bff','#5ee38b','#ff7ad9','#ff8f4d','#3fe0d0','#d7e35a','#f2f5ff'];
+const LEAGUES=[[0,'Bronze','#d39a6a'],[400,'Silber','#c9d2dc'],[800,'Gold','#ffc94a'],[1200,'Platin','#7ff0e0'],[1600,'Diamant','#8ab8ff'],[2000,'Champion','#ff7ad9']];
+const league=t=>{let l=LEAGUES[0];for(const x of LEAGUES)if(t>=x[0])l=x;return l};
+const EMOTES=['👍','😂','😡','😱','GG','🔥','💪','😎'];
+const TROPHY='<svg viewBox="0 0 20 20"><path d="M6 3h8v3a4 4 0 0 1-8 0zM6 4H3.5a2.5 2.5 0 0 0 3 3M14 4h2.5a2.5 2.5 0 0 1-3 3M10 10v3M7 17h6l-1-4H8z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+
+let me=null,auth=store.get('orbit.auth'),onlineSet=new Set(),friends=[],net=null,inbox=null,onlineCh=null;
+
+/* ---------- Helfer ---------- */
+async function rpc(fn,args={}){
+  const {data,error}=await sb.rpc(fn,Object.assign({p:auth.id,t:auth.token},args));
+  if(error)throw new Error(error.message||'Fehler');
+  return data;
+}
+let ntT=null;
+function notify(html,btn,cb,ms=4200){
+  const n=$('ntoast');n.innerHTML=`<span>${html}</span>`+(btn?`<button class="pill">${esc(btn)}</button>`:'');
+  if(btn)n.querySelector('button').onclick=()=>{n.classList.remove('on');cb&&cb()};
+  n.classList.add('on');clearTimeout(ntT);ntT=setTimeout(()=>n.classList.remove('on'),ms);
+}
+const ERR={name_taken:'Der Name ist schon vergeben.',not_found:'Spieler nicht gefunden.',self:'Das bist du selbst.',in_clan:'Du bist schon in einem Clan.',full:'Der Clan ist voll.',login_failed:'Name oder Passwort falsch.',pw_short:'Passwort mit mindestens 6 Zeichen.'};
+const errMsg=e=>{const m=String(e.message||e);for(const k in ERR)if(m.includes(k))return ERR[k];if(m.includes('duplicate')||m.includes('unique'))return 'Der Name ist schon vergeben.';return 'Das hat nicht geklappt. Versuch es nochmal.'};
+function avatarStyle(el,color,name){el.style.background=`linear-gradient(160deg,${color},${color}cc)`;el.textContent=(name||'?').trim().charAt(0).toUpperCase()}
+
+/* ---------- Sheet ---------- */
+function openSheet(html,setup){
+  $('sheetBody').innerHTML=html;$('sheet').classList.add('on');$('scrim').classList.add('on');
+  if(setup)setup($('sheetBody'));
+}
+function closeSheet(){$('sheet').classList.remove('on');$('scrim').classList.remove('on')}
+$('scrim').onclick=()=>{if(!sheetLocked)closeSheet()};
+let sheetLocked=false;
+
+/* ---------- Konto ---------- */
+async function ensureAuth(){
+  if(auth&&auth.id){
+    const {data}=await sb.from('players').select('*').eq('id',auth.id).maybeSingle();
+    if(data){me=data;rpc('touch').catch(()=>{});return}
+  }
+  const r=await sb.rpc('guest_register',{p_name:''});
+  if(r.error)throw r.error;
+  auth={id:r.data.id,token:r.data.token};store.set('orbit.auth',auth);
+  const {data}=await sb.from('players').select('*').eq('id',auth.id).single();me=data;
+}
+async function refreshMe(){const {data}=await sb.from('players').select('*').eq('id',auth.id).single();if(data){me=data;renderMe()}}
+function renderMe(){
+  if(!me)return;
+  avatarStyle($('avB'),me.avatar_color,me.username);avatarStyle($('bigAv'),me.avatar_color,me.username);
+  $('pName').textContent=me.username;$('pLv').textContent=me.level;$('pXp').style.width=(me.xp%100)+'%';
+  $('pTrN').textContent=me.trophies;
+  const L=league(me.trophies);$('league').textContent=L[1]+'-Liga';$('league').style.color=L[2];
+  if(document.activeElement!==$('nameIn'))$('nameIn').value=me.username;
+  $('colors').innerHTML=AVCOL.map(c=>`<button style="background:${c}" data-c="${c}" class="${c===me.avatar_color?'on':''}" aria-label="Farbe"></button>`).join('');
+  $('statGrid').innerHTML=[[me.wins,'Siege'],[me.losses,'Niederlagen'],[me.games,'Spiele'],[me.trophies,'Trophäen'],[me.best_trophies,'Rekord'],[me.level,'Level']].map(([v,l])=>`<div><b>${v|0}</b><span>${l}</span></div>`).join('');
+  renderAcct();
+}
+function renderAcct(){
+  const c=$('acctCard');
+  if(me.secured)c.innerHTML=`<h3>Konto</h3><div class="acct"><p>Dein Konto ist gesichert. Auf einem anderen Gerät meldest du dich mit <b>${esc(me.username)}</b> und deinem Passwort an.</p><button class="pill ghost" id="loginOther">Mit anderem Konto anmelden</button></div>`;
+  else c.innerHTML=`<h3>Konto sichern</h3><div class="acct"><p>Du spielst als Gast. Leg ein Passwort fest, damit Trophäen, Freunde und Clan nicht verloren gehen und du dich auf anderen Geräten anmelden kannst.</p><input class="field" id="pwIn" type="password" placeholder="Passwort (mind. 6 Zeichen)" autocomplete="new-password"><button class="pill" id="secB">Konto sichern</button><button class="pill ghost" id="loginOther">Ich habe schon ein Konto</button></div>`;
+  const sbn=$('secB');if(sbn)sbn.onclick=async()=>{try{await rpc('secure_account',{p_password:$('pwIn').value});notify('Konto gesichert ✓');refreshMe()}catch(e){notify(errMsg(e))}};
+  $('loginOther').onclick=()=>openSheet(`<h2>Anmelden</h2><p class="lead">Melde dich mit Spielername und Passwort an. Dieses Gerät wechselt dann zu diesem Konto.</p><input class="field" id="lgN" placeholder="Spielername" autocomplete="username"><input class="field" id="lgP" type="password" placeholder="Passwort" autocomplete="current-password"><button class="big" id="lgB">Anmelden</button>`,b=>{
+    b.querySelector('#lgB').onclick=async()=>{const r=await sb.rpc('login',{p_name:b.querySelector('#lgN').value,p_password:b.querySelector('#lgP').value});if(r.error)return notify(errMsg(r.error));store.set('orbit.auth',{id:r.data.id,token:r.data.token});location.reload()};
+  });
+}
+$('colors').onclick=async e=>{const b=e.target.closest('button');if(!b)return;try{me=await rpc('update_profile',{p_name:null,p_color:b.dataset.c});renderMe();trackOnline()}catch(err){notify(errMsg(err))}};
+$('nameIn').onchange=async()=>{const v=$('nameIn').value.trim();if(v===me.username)return;if(v.length<3)return notify('Name mit mindestens 3 Zeichen.');try{me=await rpc('update_profile',{p_name:v,p_color:null});renderMe();notify('Name geändert ✓')}catch(e){notify(errMsg(e));$('nameIn').value=me.username}};
+$('optVib').checked=prefs.vib;$('optFx').checked=prefs.fx;
+$('optVib').onchange=e=>{prefs.vib=E.opts.vib=e.target.checked;store.set('orbit.prefs',prefs)};
+$('optFx').onchange=e=>{prefs.fx=E.opts.fx=e.target.checked;store.set('orbit.prefs',prefs)};
+$('avB').onclick=()=>goTab('profil');
+
+/* ---------- Tabs ---------- */
+const TABS=['karten','sozial','kampf','rang','profil'];let tab='kampf';
+function goTab(t){
+  tab=t;const i=TABS.indexOf(t);
+  TABS.forEach((n,j)=>{const p=$('pg-'+n);p.classList.toggle('off-l',j<i);p.classList.toggle('off-r',j>i)});
+  document.querySelectorAll('.tabbar button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
+  if(t==='karten')renderMaps();if(t==='sozial')renderSocial();if(t==='rang')renderRank();if(t==='profil')refreshMe();
+}
+$('tabbar').onclick=e=>{const b=e.target.closest('button');if(b)goTab(b.dataset.t)};
+{let sx=0,sy=0,st=0;const pg=$('pages');
+ pg.addEventListener('touchstart',e=>{const t=e.touches[0];sx=t.clientX;sy=t.clientY;st=Date.now()},{passive:true});
+ pg.addEventListener('touchend',e=>{const t=e.changedTouches[0],dx=t.clientX-sx,dy=t.clientY-sy;if(Date.now()-st<500&&Math.abs(dx)>70&&Math.abs(dx)>Math.abs(dy)*1.6){const i=TABS.indexOf(tab)+(dx<0?1:-1);if(i>=0&&i<TABS.length)goTab(TABS[i])}},{passive:true});}
+
+/* ---------- Kampf-Seite ---------- */
+const MODEINFO={
+  training:['gegen Bots','Gegen 1–9 Bots in Ruhe üben – mit deinen Einstellungen.'],
+  quick:['Schnelles Spiel','Jeder gegen jeden mit Spielern online. Leere Plätze füllen Bots.'],
+  ranked:['um Trophäen','1 gegen 1 um Trophäen: +30 bei Sieg, −20 bei Niederlage.'],
+  teams:['3 gegen 3','Zwei Teams – haltet gemeinsam die Mehrheit.'],
+  private:['Raum erstellen','Eigener Raum mit Code und Link – lade deine Freunde ein.']
+};
+function renderMode(){
+  document.querySelectorAll('#modes button').forEach(b=>b.classList.toggle('on',b.dataset.m===settings.mode));
+  $('fightS').textContent=MODEINFO[settings.mode][0];$('modeHint').textContent=MODEINFO[settings.mode][1];
+}
+$('modes').onclick=e=>{const b=e.target.closest('button');if(!b)return;settings.mode=b.dataset.m;saveSet();renderMode()};
+function renderMapCard(){
+  const mi=settings.map;$('mapName').textContent=mi<0?'Zufällig':E.MAPS[mi].n;$('mapDesc').textContent=mi<0?'Jedes Spiel eine andere Karte':E.MAPS[mi].d;
+  requestAnimationFrame(()=>E.drawPreview($('mapPrev'),mi,settings.bots+1,settings.planets));
+}
+$('mapCard').onclick=()=>goTab('karten');
+$('fightB').onclick=()=>{
+  const m=settings.mode;
+  if(m==='training')return startTraining();
+  if(!me)return notify('Verbinde …');
+  if(m==='private')return createPrivate();
+  quickMatch(m);
+};
+$('setB').onclick=()=>openSettingsSheet();
+$('codeB').onclick=()=>openSheet(`<h2>Raum beitreten</h2><p class="lead">Gib den 5-stelligen Code deines Freundes ein.</p><input class="codein" id="codeIn" maxlength="5" autocomplete="off" autocapitalize="characters"><button class="big" id="codeGo">Beitreten</button>`,b=>{
+  const i=b.querySelector('#codeIn');setTimeout(()=>i.focus(),300);
+  b.querySelector('#codeGo').onclick=()=>{const c=i.value.trim().toUpperCase();if(c.length===5){closeSheet();enterRoom(c)}};
+});
+$('lobbiesB').onclick=openLobbies;
+
+function segHTML(k,vals,labels,cur){return `<div class="seg" data-k="${k}">${vals.map((v,i)=>`<button data-v="${v}" class="${v===cur?'on':''}">${labels[i]}</button>`).join('')}</div>`}
+function openSettingsSheet(){
+  openSheet(`<h2>Einstellungen</h2><p class="lead">Gilt für Training und eigene Räume.</p>
+   <div class="lset">
+    <div class="opt"><span>Gegner (Bots)</span><div class="step"><button data-st="-1">−</button><output id="sBots">${settings.bots}</output><button data-st="1">+</button></div></div>
+    <div class="opt"><span>Schwierigkeit</span>${segHTML('diff',[0,1,2],['Leicht','Mittel','Schwer'],settings.diff)}</div>
+    <div class="opt"><span>Planeten</span>${segHTML('planets',[30,45,60,80],['30','45','60','80'],settings.planets)}</div>
+    <div class="opt"><span>Haltezeit</span>${segHTML('hold',[0,10,15,30],['0 s','10 s','15 s','30 s'],settings.hold)}</div>
+   </div><button class="big" id="sOk">Fertig</button>`,b=>{
+    b.querySelectorAll('.seg').forEach(s=>s.onclick=e=>{const x=e.target.closest('button');if(!x)return;settings[s.dataset.k]=+x.dataset.v;s.querySelectorAll('button').forEach(y=>y.classList.toggle('on',y===x));saveSet();renderMapCard()});
+    b.querySelectorAll('[data-st]').forEach(x=>x.onclick=()=>{settings.bots=Math.max(1,Math.min(9,settings.bots+ +x.dataset.st));b.querySelector('#sBots').textContent=settings.bots;saveSet();renderMapCard()});
+    b.querySelector('#sOk').onclick=closeSheet;
+  });
+}
+
+/* ---------- Karten & Planeten ---------- */
+let mapsDirty=true;
+function renderMaps(){
+  if(!mapsDirty)return;mapsDirty=false;
+  const np=settings.bots+1,want=settings.planets,g=$('mg');
+  g.style.setProperty('--ar',String(E.previewAspect(np,want)));
+  g.innerHTML=[-1].concat(E.MAPS.map((_,i)=>i)).map(i=>`<button class="mc2${i===settings.map?' on':''}" data-m="${i}"><canvas></canvas><div><b>${i<0?'Zufällig':(i+1)+'. '+E.MAPS[i].n}</b><span>${i<0?'Jedes Spiel eine andere der 20 Karten.':E.MAPS[i].d}</span></div></button>`).join('');
+  requestAnimationFrame(()=>{for(const b of g.querySelectorAll('.mc2'))E.drawPreview(b.querySelector('canvas'),+b.dataset.m,np,want)});
+}
+$('mg').onclick=e=>{const b=e.target.closest('.mc2');if(!b)return;settings.map=+b.dataset.m;saveSet();$('mg').querySelectorAll('.mc2').forEach(x=>x.classList.toggle('on',x===b));renderMapCard();notify('Karte: '+(settings.map<0?'Zufällig':E.MAPS[settings.map].n),null,null,1600)};
+$('kartSeg').onclick=e=>{const b=e.target.closest('button');if(!b)return;$('kartSeg').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));$('kMaps').hidden=b.dataset.v!=='maps';$('kPlanets').hidden=b.dataset.v!=='planets'};
+(function planetCards(){
+  const mx={dmg:2,hp:2,spd:1.2,prod:1.75};
+  $('pgrid').innerHTML=Object.keys(E.TYPE).map(k=>{const T=E.TYPE[k];const bar=(l,v,m)=>`<div>${l}<span><i style="width:${Math.round(v/m*100)}%;background:${T.c1}"></i></span></div>`;
+    return `<div class="pc glass"><div class="hd"><canvas data-k="${k}" width="104" height="104"></canvas><div><h3>${T.n}</h3><small>${T.pts>1?'zählt doppelt':'1 Punkt'}</small></div></div><p>${T.d}</p><div class="bars">${bar('Angriff',T.dmg,mx.dmg)}${bar('Abwehr',T.hp,mx.hp)}${bar('Tempo',T.spd,mx.spd)}${bar('Produktion',T.prod,mx.prod)}</div></div>`}).join('');
+  for(const c of document.querySelectorAll('.pc canvas')){const x=c.getContext('2d');x.setTransform(2,0,0,2,0,0);E.drawBody(x,{type:c.dataset.k,x:26,y:26,r:19})}
+  $('sizesB').innerHTML=['s','m','l','x'].map(k=>`<tr><td>${E.SIZE[k].n}</td><td>${E.SIZE[k].cap}</td><td>${E.SIZE[k].prod.toFixed(2).replace('.',',')} /s</td></tr>`).join('');
+})();
+
+/* ---------- Online-Status & Einladungen ---------- */
+function trackOnline(){if(onlineCh&&me)onlineCh.track({id:me.id,n:me.username,c:me.avatar_color}).catch(()=>{})}
+function startPresence(){
+  onlineCh=sb.channel('online',{config:{presence:{key:me.id}}});
+  onlineCh.on('presence',{event:'sync'},()=>{onlineSet=new Set(Object.keys(onlineCh.presenceState()));if(tab==='sozial')renderFriendList()});
+  onlineCh.subscribe(s=>{if(s==='SUBSCRIBED')trackOnline()});
+  inbox=sb.channel('inbox:'+me.id);
+  inbox.on('broadcast',{event:'invite'},({payload})=>{
+    if(!payload||typeof payload.code!=='string')return;
+    if(net)return;
+    notify(`<b>${esc(payload.from)}</b> lädt dich in ein Spiel ein`,'Beitreten',()=>enterRoom(payload.code),9000);
+  });
+  inbox.on('broadcast',{event:'friend'},({payload})=>{notify(`<b>${esc(payload&&payload.from)}</b> möchte dein Freund sein`,'Ansehen',()=>goTab('sozial'),7000);loadFriends()});
+  inbox.subscribe();
+}
+function sendInbox(uid,event,payload){
+  const c=sb.channel('inbox:'+uid);
+  c.subscribe(s=>{if(s==='SUBSCRIBED'){c.send({type:'broadcast',event,payload});setTimeout(()=>sb.removeChannel(c),1500)}});
+}
+
+/* ---------- Freunde ---------- */
+async function loadFriends(){
+  const {data}=await sb.from('friendships').select('*').or(`a.eq.${me.id},b.eq.${me.id}`);
+  const rows=data||[],ids=rows.map(r=>r.a===me.id?r.b:r.a);
+  let ps=[];if(ids.length){const r=await sb.from('players').select('id,username,avatar_color,trophies,level').in('id',ids);ps=r.data||[]}
+  friends=rows.map(r=>{const id=r.a===me.id?r.b:r.a;return{...(ps.find(p=>p.id===id)||{id,username:'?'}),status:r.status,incoming:r.status==='pending'&&r.requested_by!==me.id}});
+  const inc=friends.filter(f=>f.incoming).length;$('socBadge').hidden=!inc;$('socBadge').textContent=inc;
+}
+function renderSocial(){loadFriends().then(renderFriendList);if(!$('sClan').hidden)renderClan()}
+function renderFriendList(){
+  const inc=friends.filter(f=>f.incoming),acc=friends.filter(f=>f.status==='accepted'),out=friends.filter(f=>f.status==='pending'&&!f.incoming);
+  $('reqList').innerHTML=inc.length?`<div class="sub">Anfragen</div><div class="list">${inc.map(f=>`<div class="row"><div class="av" style="background:${esc(f.avatar_color)}">${esc((f.username||'?')[0])}</div><div class="nm"><b>${esc(f.username)}</b><small>möchte dein Freund sein</small></div><button class="pill" data-acc="${f.id}">Annehmen</button><button class="pill red" data-dec="${f.id}">✕</button></div>`).join('')}</div>`:'';
+  acc.sort((a,b)=>(onlineSet.has(b.id)?1:0)-(onlineSet.has(a.id)?1:0));
+  $('friendList').innerHTML=(acc.length?`<div class="sub">Freunde · ${acc.filter(f=>onlineSet.has(f.id)).length} online</div>`:'')+acc.map(f=>`<div class="row"><div class="av" style="background:${esc(f.avatar_color)}">${esc((f.username||'?')[0])}${onlineSet.has(f.id)?'<i class="on"></i>':''}</div><div class="nm"><b>${esc(f.username)}</b><small>Level ${f.level|0} · ${onlineSet.has(f.id)?'online':'offline'}</small></div><span class="trn">${TROPHY}${f.trophies|0}</span>${onlineSet.has(f.id)?`<button class="pill" data-inv="${f.id}">Einladen</button>`:''}</div>`).join('')
+   +(out.length?`<div class="sub">Gesendet</div>`+out.map(f=>`<div class="row"><div class="av" style="background:${esc(f.avatar_color)}">${esc((f.username||'?')[0])}</div><div class="nm"><b>${esc(f.username)}</b><small>wartet auf Antwort</small></div><button class="pill red" data-dec="${f.id}">Zurückziehen</button></div>`).join(''):'')
+   +(!acc.length&&!out.length?'<div class="empty">Noch keine Freunde. Gib oben einen Spielernamen ein – deinen eigenen findest du im Profil.</div>':'');
+}
+document.addEventListener('click',async e=>{
+  const a=e.target.closest('[data-acc]'),d=e.target.closest('[data-dec]'),inv=e.target.closest('[data-inv]');
+  try{
+    if(a){await rpc('friend_respond',{p_other:a.dataset.acc,p_accept:true});notify('Freund hinzugefügt ✓');renderSocial()}
+    if(d){await rpc('friend_respond',{p_other:d.dataset.dec,p_accept:false});renderSocial()}
+    if(inv)inviteFriend(inv.dataset.inv);
+  }catch(err){notify(errMsg(err))}
+});
+$('addFriend').onsubmit=async e=>{e.preventDefault();const n=$('friendName').value.trim();if(!n)return;
+  try{const st=await rpc('friend_request',{p_name:n});$('friendName').value='';notify(st==='accepted'?'Ihr seid jetzt Freunde ✓':'Anfrage gesendet ✓');
+    const {data}=await sb.from('players').select('id').ilike('username',n).maybeSingle();if(data&&st==='pending')sendInbox(data.id,'friend',{from:me.username});renderSocial()}catch(err){notify(errMsg(err))}};
+$('socSeg').onclick=e=>{const b=e.target.closest('button');if(!b)return;$('socSeg').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));$('sFriends').hidden=b.dataset.v!=='friends';$('sClan').hidden=b.dataset.v!=='clan';if(b.dataset.v==='clan')renderClan()};
+async function inviteFriend(uid){
+  if(!net){await createPrivate();}
+  if(!net)return;
+  sendInbox(uid,'invite',{from:me.username,code:net.code});notify('Einladung gesendet ✓');
+}
+
+/* ---------- Clans ---------- */
+let clanCh=null;
+async function renderClan(){
+  const box=$('sClan');
+  await refreshMe();
+  if(!me.clan_id){
+    if(clanCh){sb.removeChannel(clanCh);clanCh=null}
+    const {data:clans}=await sb.from('clans').select('*').order('created_at',{ascending:false}).limit(40);
+    const {data:mem}=await sb.from('players').select('clan_id,trophies').not('clan_id','is',null).limit(2000);
+    const agg={};for(const m of mem||[]){agg[m.clan_id]=agg[m.clan_id]||{n:0,t:0};agg[m.clan_id].n++;agg[m.clan_id].t+=m.trophies}
+    const list=(clans||[]).map(c=>({...c,n:(agg[c.id]||{}).n||0,t:(agg[c.id]||{}).t||0})).sort((a,b)=>b.t-a.t);
+    box.innerHTML=`<div class="card glass"><h3>Clan gründen</h3><div class="lset"><input class="field" id="cName" placeholder="Clan-Name" maxlength="20"><input class="field" id="cTag" placeholder="Kürzel (2–5 Zeichen)" maxlength="5"><input class="field" id="cDesc" placeholder="Beschreibung (optional)" maxlength="140"><button class="pill" id="cCreate">Gründen</button></div></div>
+      <div class="sub">Clans</div><div class="list">${list.map(c=>`<div class="row"><div class="av" style="background:${esc(c.badge_color)}">${esc(c.tag)}</div><div class="nm"><b>${esc(c.name)}</b><small>${c.n}/50 Mitglieder${c.description?' · '+esc(c.description):''}</small></div><span class="trn">${TROPHY}${c.t}</span><button class="pill" data-join="${c.id}">Beitreten</button></div>`).join('')||'<div class="empty">Noch keine Clans – gründe den ersten!</div>'}</div>`;
+    box.querySelector('#cCreate').onclick=async()=>{try{await rpc('clan_create',{p_name:box.querySelector('#cName').value,p_tag:box.querySelector('#cTag').value,p_desc:box.querySelector('#cDesc').value,p_color:me.avatar_color});notify('Clan gegründet ✓');renderClan()}catch(e){notify(errMsg(e))}};
+    box.querySelectorAll('[data-join]').forEach(b=>b.onclick=async()=>{try{await rpc('clan_join',{p_clan:b.dataset.join});notify('Willkommen im Clan ✓');renderClan()}catch(e){notify(errMsg(e))}});
+    return;
+  }
+  const [{data:clan},{data:members},{data:msgs}]=await Promise.all([
+    sb.from('clans').select('*').eq('id',me.clan_id).single(),
+    sb.from('players').select('id,username,avatar_color,trophies,level').eq('clan_id',me.clan_id).order('trophies',{ascending:false}),
+    sb.from('clan_messages').select('*').eq('clan_id',me.clan_id).order('created_at',{ascending:false}).limit(50)]);
+  const total=(members||[]).reduce((s,m)=>s+m.trophies,0);
+  box.innerHTML=`<div class="card glass"><div class="clanhd"><div class="cbadge" style="background:${esc(clan.badge_color)}">${esc(clan.tag)}</div><div style="flex:1"><b>${esc(clan.name)}</b><small>${(members||[]).length}/50 Mitglieder · ${total} Trophäen</small></div><button class="pill red" id="cLeave">Verlassen</button></div>${clan.description?`<p class="lead" style="margin:10px 0 0;color:var(--mut)">${esc(clan.description)}</p>`:''}</div>
+    <div class="card glass chatbox"><h3>Clan-Chat</h3><div class="msgs" id="cMsgs"></div><form class="addrow" id="cChat" style="padding:0"><input id="cIn" placeholder="Nachricht an den Clan…" maxlength="300" autocomplete="off"><button class="pill">Senden</button></form></div>
+    <div class="sub">Mitglieder</div><div class="list">${(members||[]).map((m,i)=>`<div class="row${m.id===me.id?' me':''}"><span class="rk">${i+1}</span><div class="av" style="background:${esc(m.avatar_color)}">${esc(m.username[0])}${onlineSet.has(m.id)?'<i class="on"></i>':''}</div><div class="nm"><b>${esc(m.username)}${m.id===clan.owner_id?' · Anführer':''}</b><small>Level ${m.level}</small></div><span class="trn">${TROPHY}${m.trophies}</span></div>`).join('')}</div>`;
+  const cm=box.querySelector('#cMsgs');
+  const add=m=>{const d=document.createElement('div');d.className='msg'+(m.player_id===me.id?' me':'');const b=document.createElement('b');b.textContent=m.username;d.append(b,document.createTextNode(m.body));cm.append(d);cm.scrollTop=cm.scrollHeight};
+  (msgs||[]).reverse().forEach(add);
+  if(!(msgs||[]).length)cm.innerHTML='<div class="msg sys">Noch keine Nachrichten – sag Hallo!</div>';
+  box.querySelector('#cChat').onsubmit=async e=>{e.preventDefault();const i=box.querySelector('#cIn'),v=i.value.trim();if(!v)return;i.value='';try{await rpc('clan_post',{p_body:v})}catch(err){notify(errMsg(err))}};
+  box.querySelector('#cLeave').onclick=async()=>{try{await rpc('clan_leave');renderClan()}catch(e){notify(errMsg(e))}};
+  if(clanCh)sb.removeChannel(clanCh);
+  clanCh=sb.channel('clan:'+me.clan_id).on('postgres_changes',{event:'INSERT',schema:'public',table:'clan_messages',filter:'clan_id=eq.'+me.clan_id},({new:m})=>{const s=cm.querySelector('.sys');if(s)s.remove();add(m)}).subscribe();
+}
+document.addEventListener('click',()=>{},true);
+
+/* ---------- Rangliste ---------- */
+async function renderRank(){
+  const L=league(me?me.trophies:0);
+  $('leagues').innerHTML=LEAGUES.map(l=>`<div class="lg${l===L?' cur':''}"><b style="color:${l[2]}">${l[1]}</b>ab ${l[0]}</div>`).join('');
+  const [{data},{count}]=await Promise.all([sb.from('players').select('id,username,avatar_color,trophies,level').order('trophies',{ascending:false}).order('wins',{ascending:false}).limit(50),
+    sb.from('players').select('id',{count:'exact',head:true}).gt('trophies',me.trophies)]);
+  const rows=(data||[]).map((p,i)=>`<div class="row${p.id===me.id?' me':''}"><span class="rk">${i+1}</span><div class="av" style="background:${esc(p.avatar_color)}">${esc(p.username[0])}</div><div class="nm"><b>${esc(p.username)}</b><small>${league(p.trophies)[1]} · Level ${p.level}</small></div><span class="trn">${TROPHY}${p.trophies}</span></div>`);
+  if(!(data||[]).some(p=>p.id===me.id))rows.push(`<div class="sub">Dein Platz</div><div class="row me"><span class="rk">${(count||0)+1}</span><div class="av" style="background:${esc(me.avatar_color)}">${esc(me.username[0])}</div><div class="nm"><b>${esc(me.username)}</b><small>${L[1]}</small></div><span class="trn">${TROPHY}${me.trophies}</span></div>`);
+  $('rankList').innerHTML=rows.join('');
+}
+
+/* ---------- Spiel: Training & Demo ---------- */
+let gameKind=null;// 'training' | 'online'
+function demo(){
+  if(net&&net.started)return;
+  E.start({role:'local',demo:true,map:Math.floor(Math.random()*E.MAPS.length),planets:24,hold:8,diff:1,players:[0,1,2,3].map(i=>({name:E.PNAME[i],bot:true})),me:-1});
+}
+function showGame(){$('menu').classList.remove('on');$('lobby').classList.remove('on');$('hud').classList.add('on');closeSheet()}
+function showMenu(){$('hud').classList.remove('on');$('lobby').classList.remove('on');$('menu').classList.add('on');gameKind=null;demo();renderMe()}
+function startTraining(){
+  gameKind='training';
+  const mi=settings.map<0?Math.floor(Math.random()*E.MAPS.length):settings.map;
+  const players=[{name:me?me.username:'Du',bot:false}];for(let i=1;i<=settings.bots;i++)players.push({name:'Bot '+E.PNAME[i],bot:true});
+  showGame();
+  E.start({role:'local',map:mi,planets:settings.planets,hold:settings.hold,diff:settings.diff,players,me:0,mode:'training'});
+  hint(store.get('orbit.tut')?'Karte: '+E.MAPS[mi].n:'Tippe deinen Planeten an – er ist mit „Du“ markiert',store.get('orbit.tut')?2500:5000);
+}
+
+/* ---------- HUD ---------- */
+let toastT=null;
+function hint(m,ms){const t=$('toast');clearTimeout(toastT);if(!m){t.classList.remove('on');return}t.textContent=m;t.classList.add('on');if(ms)toastT=setTimeout(()=>t.classList.remove('on'),ms)}
+function onHud(h){
+  if(!h)return;
+  const tr=$('track');tr.querySelectorAll('span').forEach(e=>e.remove());
+  for(const tm of h.teams){const s=document.createElement('span');s.style.width=(tm.pts/h.total*100)+'%';s.style.background=tm.col;tr.insertBefore(s,tr.lastElementChild)}
+  const ch=$('chips');ch.textContent='';
+  const g=document.createElement('span');g.innerHTML=`Ziel <b>${h.target}</b>`;ch.append(g);
+  for(const tm of [...h.teams].sort((a,b)=>b.pts-a.pts)){const s=document.createElement('span');if(!tm.alive)s.style.opacity='.35';const i=document.createElement('i');i.style.background=tm.col;const b=document.createElement('b');b.textContent=tm.pts;s.append(i,b);if(tm.mine)s.style.color='#fff';ch.append(s)}
+  const m=Math.floor(h.t/60),s=Math.floor(h.t%60);$('clock').textContent=m+':'+String(s).padStart(2,'0');
+  const ho=$('hold');
+  if(h.holdBy>=0&&h.hold>0){
+    const left=Math.max(0,h.hold-h.holdT);
+    $('holdT').textContent=h.holdMine?(h.teams.length&&gameTeams()?'Dein Team hält die Mehrheit':'Du hältst die Mehrheit'):h.holdName+' hält die Mehrheit – stopp ihn!';
+    $('holdN').textContent=Math.ceil(left);
+    const c=$('holdC');c.setAttribute('stroke',h.holdCol);c.setAttribute('stroke-dashoffset',String(94.2*(1-left/h.hold)));
+    ho.style.borderColor=h.holdCol+'88';ho.classList.add('on');
+  }else ho.classList.remove('on');
+  $('selinfo').innerHTML=h.sel?`<b>${h.sel}</b> ausgewählt · Ziel antippen`:(h.meAlive?'Planet antippen oder Kreis ziehen':'Du bist raus – schau zu');
+  $('emoB').hidden=!h.online;
+}
+const gameTeams=()=>{const G=E.state();return G&&G.teams};
+$('allB').onclick=()=>E.selectAll();
+$('clrB').onclick=()=>E.clearSel();
+$('emopick').innerHTML=EMOTES.map(e=>`<button>${e}</button>`).join('');
+$('emoB').onclick=()=>$('emopick').classList.toggle('on');
+$('emopick').onclick=e=>{const b=e.target.closest('button');if(!b)return;$('emopick').classList.remove('on');sendEmote(b.textContent)};
+$('pauseB').onclick=()=>{
+  if(gameKind==='training'){E.setPaused(true);openSheet(`<h2>Pause</h2><p class="lead">Die Galaxie wartet auf dich.</p><button class="big" id="pRes">Weiterspielen</button><button class="big sec" id="pRe">Neu starten</button><button class="big sec" id="pQuit">Hauptmenü</button>`,b=>{
+    b.querySelector('#pRes').onclick=()=>{closeSheet();E.setPaused(false)};
+    b.querySelector('#pRe').onclick=()=>{closeSheet();startTraining()};
+    b.querySelector('#pQuit').onclick=()=>{closeSheet();showMenu()};
+  })}
+  else openSheet(`<h2>Online-Spiel</h2><p class="lead">Online läuft das Spiel weiter. Wenn du gehst, übernimmt ein Bot deinen Platz.</p><button class="big" id="pRes">Weiterspielen</button><button class="big sec" id="pQuit">Spiel verlassen</button>`,b=>{
+    b.querySelector('#pRes').onclick=closeSheet;
+    b.querySelector('#pQuit').onclick=()=>{closeSheet();leaveRoom();showMenu()};
+  });
+};
+$('scrim').addEventListener('click',()=>{if(gameKind==='training'&&E.state()&&!E.state().over)E.setPaused(false)});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&gameKind==='training'&&E.state()&&!E.state().over){$('pauseB').click()}});
+addEventListener('keydown',e=>{
+  const G=E.state();if(!G||G.demo||e.target.tagName==='INPUT')return;
+  if(e.key==='Escape')E.clearSel();else if(e.key==='a'||e.key==='A')E.selectAll();else if(e.key===' '){e.preventDefault();$('pauseB').click()}else if(e.key==='0')E.zoomFit();
+});
+
+async function onEnd(r){
+  const G=E.state();
+  let delta=null;
+  if(me&&G&&!G.demo&&G.me>=0){
+    try{
+      if(r.mode==='ranked'){const d=await rpc('record_ranked',{p_won:r.won,p_room:net?net.code:''});delta=d.delta}
+      else await rpc('record_game',{p_won:r.won});
+    }catch(e){}
+    refreshMe();
+  }
+  const win=r.won,col=win?'#46c8ff':'#ff5d73';
+  const m=Math.floor(r.t/60),s=Math.floor(r.t%60);
+  const online=gameKind==='online';
+  setTimeout(()=>{
+    sheetLocked=true;
+    openSheet(`<div class="endt"><svg class="endbadge" viewBox="0 0 84 84"><circle cx="42" cy="42" r="38" fill="${col}" opacity=".14"/><circle cx="42" cy="42" r="26" fill="${col}" opacity=".9"/><ellipse cx="42" cy="42" rx="40" ry="13" fill="none" stroke="${col}" stroke-width="2.5" transform="rotate(-20 42 42)"/>${win?'<path d="M30 43l8 8 16-17" fill="none" stroke="#06202c" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>':'<path d="M33 33l18 18M51 33L33 51" stroke="#fff" stroke-width="5" stroke-linecap="round"/>'}</svg>
+      <h2>${win?'Sieg!':'Niederlage'}</h2><p>${win?(r.teams?'Dein Team hat die Galaxie erobert.':'Die Galaxie gehört dir.'):(r.winners.length?esc(r.winners.join(', '))+' '+(r.winners.length>1?'haben':'hat')+' gewonnen.':'Niemand hat überlebt.')}</p>
+      ${delta!=null?`<div class="delta ${delta>0?'up':'dn'}">${TROPHY.replace('<svg','<svg width="18" height="18"')}${delta>0?'+':''}${delta}</div>`:''}
+      <div class="sg"><div><b>${m}:${String(s).padStart(2,'0')}</b><span>Spielzeit</span></div><div><b>${r.st.cap}</b><span>Eroberungen</span></div><div><b>${r.st.peak}</b><span>max. Flotte</span></div></div>
+      <p style="margin:8px 0 0">${win?'+20':'+5'} XP</p></div>
+      ${online&&net&&net.room&&net.room.mode==='private'?'<button class="big" id="eLobby">Zurück zur Lobby</button>':`<button class="big gold" id="eAgain">Nochmal</button>`}
+      <button class="big sec" id="eMenu">Hauptmenü</button>`,b=>{
+      const ag=b.querySelector('#eAgain'),lb=b.querySelector('#eLobby');
+      if(ag)ag.onclick=()=>{sheetLocked=false;closeSheet();if(online){leaveRoom();quickMatch(r.mode)}else startTraining()};
+      if(lb)lb.onclick=()=>{sheetLocked=false;closeSheet();backToLobby()};
+      b.querySelector('#eMenu').onclick=()=>{sheetLocked=false;closeSheet();if(online)leaveRoom();showMenu()};
+    });
+  },700);
+}
+
+/* ---------- Online: Lobby ---------- */
+const QUICK={quick:{max:6,wait:25,label:'Schnelles Spiel'},teams:{max:6,wait:30,label:'Team 3 gegen 3'},ranked:{max:2,wait:0,label:'Ranked 1 gegen 1'},private:{max:10,wait:0,label:'Privater Raum'}};
+const defaultRoomSettings=mode=>mode==='private'?{map:settings.map,planets:settings.planets,hold:settings.hold,diff:settings.diff,bots:Math.min(settings.bots,9)}:{map:-1,planets:30,hold:15,diff:1,bots:0};
+
+async function quickMatch(mode){
+  if(net)leaveRoom();
+  notify('<span class="spin"></span>Suche Spiel …',null,null,3000);
+  try{
+    const since=new Date(Date.now()-90e3).toISOString();
+    const {data}=await sb.from('rooms').select('*').eq('status','lobby').eq('is_public',true).eq('mode',mode).gt('updated_at',since).order('created_at').limit(20);
+    let cand=(data||[]).filter(r=>r.player_count<r.max_players&&r.host_id!==me.id);
+    if(mode==='ranked')cand.sort((a,b)=>Math.abs(a.avg_trophies-me.trophies)-Math.abs(b.avg_trophies-me.trophies));
+    if(cand.length)return enterRoom(cand[0].code);
+    const code=await rpc('create_room',{p_mode:mode,p_public:true,p_settings:defaultRoomSettings(mode),p_max:QUICK[mode].max});
+    enterRoom(code);
+  }catch(e){notify(errMsg(e))}
+}
+async function createPrivate(){
+  if(net)leaveRoom();
+  try{const code=await rpc('create_room',{p_mode:'private',p_public:false,p_settings:defaultRoomSettings('private'),p_max:10});await enterRoom(code)}catch(e){notify(errMsg(e))}
+}
+async function openLobbies(){
+  openSheet(`<h2>Offene Lobbys</h2><p class="lead">Öffentliche Räume, die gerade auf Spieler warten.</p><div class="list" id="lbList"><div class="empty"><span class="spin"></span>Lade …</div></div><button class="big sec" id="lbNew">Eigenen Raum erstellen</button>`,async b=>{
+    b.querySelector('#lbNew').onclick=()=>{closeSheet();createPrivate()};
+    const since=new Date(Date.now()-90e3).toISOString();
+    const {data}=await sb.from('rooms').select('*').eq('status','lobby').eq('is_public',true).gt('updated_at',since).order('created_at',{ascending:false}).limit(30);
+    const list=(data||[]).filter(r=>r.player_count<r.max_players);
+    const ML={quick:'Jeder gegen jeden',teams:'Team',ranked:'Ranked',private:'Raum'};
+    b.querySelector('#lbList').innerHTML=list.map(r=>`<div class="row"><div class="av" style="background:#46c8ff">${esc(r.host_name[0])}</div><div class="nm"><b>${esc(r.host_name)}</b><small>${ML[r.mode]||r.mode} · ${r.player_count}/${r.max_players} Spieler</small></div><button class="pill" data-room="${esc(r.code)}">Beitreten</button></div>`).join('')||'<div class="empty">Gerade keine offenen Lobbys. Starte ein Schnelles Spiel oder erstelle einen Raum.</div>';
+    b.querySelectorAll('[data-room]').forEach(x=>x.onclick=()=>{closeSheet();enterRoom(x.dataset.room)});
+  });
+}
+
+async function enterRoom(code){
+  code=String(code||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,5);
+  if(net)leaveRoom();
+  const {data:room}=await sb.from('rooms').select('*').eq('code',code).maybeSingle();
+  if(!room)return notify('Raum '+esc(code)+' nicht gefunden.');
+  const isHost=room.host_id===me.id;
+  net={code,room,isHost,members:[],started:false,cfg:null,settings:room.settings||{},countEnd:0,timers:[],hostSeen:Date.now(),chat:[]};
+  const ch=sb.channel('room:'+code,{config:{presence:{key:me.id},broadcast:{self:false,ack:false}}});
+  net.ch=ch;
+  ch.on('presence',{event:'sync'},onPresence);
+  ch.on('broadcast',{event:'chat'},({payload})=>addChat(payload));
+  ch.on('broadcast',{event:'lset'},({payload})=>{if(!net.isHost&&payload&&typeof payload==='object'){net.settings=payload;renderLobby()}});
+  ch.on('broadcast',{event:'count'},({payload})=>{if(!net.isHost){net.countEnd=payload&&payload.left>0?Date.now()+payload.left:0;renderLobby()}});
+  ch.on('broadcast',{event:'start'},({payload})=>{if(!net.isHost)clientStart(payload)});
+  ch.on('broadcast',{event:'cfg'},({payload})=>{if(!net.isHost&&payload&&payload.to===me.id)clientStart(payload)});
+  ch.on('broadcast',{event:'snap'},({payload})=>{if(!net.isHost&&net.started){net.hostSeen=Date.now();E.applySnap(payload)}});
+  ch.on('broadcast',{event:'cmd'},({payload})=>{if(net.isHost&&net.started&&payload&&net.cfg){const slot=net.cfg.players.findIndex(p=>p.uid===payload.uid);if(slot>=0)E.command(slot,payload.c)}});
+  ch.on('broadcast',{event:'emote'},({payload})=>{if(payload&&EMOTES.includes(payload.e))E.showEmote(payload.slot,payload.e)});
+  ch.on('broadcast',{event:'lobby'},()=>{if(!net.isHost)backToLobby(true)});
+  ch.on('broadcast',{event:'close'},()=>{if(!net.isHost){notify('Der Host hat den Raum geschlossen.');leaveRoom();showMenu()}});
+  ch.subscribe(st=>{if(st==='SUBSCRIBED')ch.track({id:me.id,n:me.username,c:me.avatar_color,tr:me.trophies,at:Date.now()})});
+  if(room.status==='playing'&&!isHost){notify('<span class="spin"></span>Spiel läuft – verbinde neu …',null,null,4000)}
+  showLobby();
+  if(isHost){
+    net.timers.push(setInterval(()=>{if(net&&net.isHost&&!net.started)rpc('update_room',{p_code:code,p_status:null,p_count:net.members.length,p_settings:null,p_public:null}).catch(()=>{})},20000));
+    const q=QUICK[room.mode];if(q&&q.wait&&room.status==='lobby'){net.countEnd=Date.now()+q.wait*1000;broadcastCount()}
+  }
+  net.timers.push(setInterval(lobbyTick,500));
+  history.replaceState(null,'','?r='+code);
+}
+function leaveRoom(){
+  if(!net)return;
+  const n=net;net=null;
+  n.timers.forEach(clearInterval);
+  if(n.isHost){try{n.ch.send({type:'broadcast',event:'close',payload:{}})}catch(e){}rpc('close_room',{p_code:n.code}).catch(()=>{})}
+  setTimeout(()=>sb.removeChannel(n.ch),300);
+  history.replaceState(null,'',location.pathname);
+}
+function onPresence(){
+  if(!net)return;
+  const st=net.ch.presenceState(),prev=new Set(net.members.map(m=>m.id));
+  net.members=Object.values(st).map(a=>a[0]).filter(m=>m&&m.id).sort((a,b)=>a.at-b.at);
+  const now=new Set(net.members.map(m=>m.id));
+  if(now.has(net.room.host_id))net.hostSeen=Date.now();
+  if(net.isHost){
+    rpc('update_room',{p_code:net.code,p_status:null,p_count:net.members.length,p_settings:null,p_public:null}).catch(()=>{});
+    if(net.started&&net.cfg){
+      net.cfg.players.forEach((p,i)=>{
+        if(!p.uid||p.uid===me.id)return;
+        if(prev.has(p.uid)&&!now.has(p.uid)){E.setBot(i,true);sysChat(p.name+' hat das Spiel verlassen – ein Bot übernimmt.')}
+        if(!prev.has(p.uid)&&now.has(p.uid)){E.setBot(i,false);net.ch.send({type:'broadcast',event:'cfg',payload:{...net.cfg,to:p.uid}})}
+      });
+    }
+    const q=QUICK[net.room.mode];
+    if(!net.started&&net.countEnd)broadcastCount();
+    if(!net.started&&q){
+      if(net.members.length>=q.max){net.countEnd=Math.min(net.countEnd||Infinity,Date.now()+(net.room.mode==='ranked'?4000:3000));broadcastCount()}
+    }
+  }
+  renderLobby();
+}
+function broadcastCount(){if(net&&net.isHost)net.ch.send({type:'broadcast',event:'count',payload:{left:net.countEnd?net.countEnd-Date.now():0}})}
+function lobbyTick(){
+  if(!net)return;
+  if(!net.started){
+    net.tick=(net.tick||0)+1;if(net.isHost&&net.countEnd&&net.tick%4===0)broadcastCount();
+    if(net.isHost&&net.countEnd&&Date.now()>=net.countEnd){
+      const minHumans=net.room.mode==='ranked'?2:1;
+      if(net.members.length>=minHumans)hostStart();else net.countEnd=0;
+    }
+    renderLobbyStatus();
+  }else if(!net.isHost&&Date.now()-net.hostSeen>8000&&E.state()&&!E.state().over){
+    notify('Verbindung zum Host verloren.');leaveRoom();showMenu();
+  }
+}
+function showLobby(){$('menu').classList.remove('on');$('hud').classList.remove('on');$('lobby').classList.add('on');renderLobby()}
+function backToLobby(fromHost){
+  if(!net)return showMenu();
+  net.started=false;net.cfg=null;gameKind=null;
+  if(net.isHost&&!fromHost){rpc('update_room',{p_code:net.code,p_status:'lobby',p_count:net.members.length,p_settings:null,p_public:null}).catch(()=>{});net.ch.send({type:'broadcast',event:'lobby',payload:{}})}
+  demo();showLobby();
+}
+function renderLobby(){
+  if(!net)return;
+  const r=net.room,q=QUICK[r.mode],S=net.settings;
+  $('lMode').textContent=r.mode==='private'?(r.is_public?'Öffentlicher Raum':'Privater Raum'):'Online';
+  $('lTitle').textContent=q.label;
+  $('lCode').textContent=net.code;
+  const teams=r.mode==='teams';
+  const slots=net.members.slice(0,q.max).map((m,i)=>`<div class="slot${teams?' t'+(i%2):''}"><div class="av" style="background:${esc(m.c)}">${esc((m.n||'?')[0])}</div><div class="nm"><b>${esc(m.n)}${m.id===me.id?' (du)':''}</b><small>${m.id===r.host_id?'Host · ':''}${TROPHY.replace('<svg','<svg width="11" height="11" style="vertical-align:-1px"')} ${m.tr|0}</small></div></div>`);
+  const free=Math.max(0,(r.mode==='private'?Math.min(10,net.members.length+ (S.bots|0)):q.max)-net.members.length);
+  for(let i=0;i<Math.min(free,8);i++)slots.push(`<div class="slot emptys">${r.mode==='ranked'?'Warte auf Gegner …':r.mode==='private'?'Bot':'Frei – sonst Bot'}</div>`);
+  $('slots').innerHTML=slots.join('');
+  // Einstellungen
+  const host=net.isHost&&r.mode==='private';
+  const mapOpts=[-1].concat(E.MAPS.map((_,i)=>i)).map(i=>`<option value="${i}" ${i===S.map?'selected':''}>${i<0?'Zufällig':(i+1)+'. '+E.MAPS[i].n}</option>`).join('');
+  $('lSet').innerHTML=r.mode==='private'?`<h3>Einstellungen${host?'':' <small style="color:var(--mut);font:500 12px Inter">(legt der Host fest)</small>'}</h3><div class="lset">
+    <div class="opt"><span>Karte</span><select class="selbox" id="lsMap" ${host?'':'disabled'}>${mapOpts}</select></div>
+    <div class="opt"><span>Bots dazu</span><div class="step" ${host?'':'style="pointer-events:none;opacity:.8"'}><button data-ls="-1">−</button><output>${S.bots|0}</output><button data-ls="1">+</button></div></div>
+    <div class="opt"><span>Planeten</span>${segHTML('planets',[30,45,60,80],['30','45','60','80'],S.planets).replace('class="seg"',`class="seg" ${host?'':'aria-disabled="true"'}`)}</div>
+    <div class="opt"><span>Haltezeit</span>${segHTML('hold',[0,10,15,30],['0','10','15','30 s'],S.hold).replace('class="seg"',`class="seg" ${host?'':'aria-disabled="true"'}`)}</div>
+    <div class="opt"><span>Bot-Stärke</span>${segHTML('diff',[0,1,2],['Leicht','Mittel','Schwer'],S.diff).replace('class="seg"',`class="seg" ${host?'':'aria-disabled="true"'}`)}</div>
+    ${host?`<label class="tog"><span>In Lobby-Liste anzeigen</span><input type="checkbox" id="lsPub" ${r.is_public?'checked':''}><i></i></label>`:''}
+  </div>`:`<h3>Regeln</h3><p style="margin:0;color:var(--mut);font-size:14px">${r.mode==='ranked'?'1 gegen 1, zufällige Karte, 30 Planeten, 15 s Haltezeit. Sieg +30 🏆, Niederlage −20.':r.mode==='teams'?'3 gegen 3 auf einer zufälligen Karte. Freie Plätze übernehmen Bots. Ihr gewinnt gemeinsam.':'Bis zu 6 Spieler, zufällige Karte, 30 Planeten. Freie Plätze übernehmen Bots.'}</p>`;
+  if(host){
+    const push=()=>{saveRoomSettings();renderLobby()};
+    $('lsMap').onchange=e=>{S.map=+e.target.value;push()};
+    $('lSet').querySelectorAll('[data-ls]').forEach(b=>b.onclick=()=>{S.bots=Math.max(0,Math.min(10-net.members.length,(S.bots|0)+ +b.dataset.ls));push()});
+    $('lSet').querySelectorAll('.seg').forEach(s=>s.onclick=e=>{const x=e.target.closest('button');if(!x)return;S[s.dataset.k]=+x.dataset.v;push()});
+    const pub=$('lsPub');if(pub)pub.onchange=()=>{r.is_public=pub.checked;rpc('update_room',{p_code:net.code,p_status:null,p_count:null,p_settings:null,p_public:pub.checked}).catch(()=>{})};
+  }
+  $('startB').hidden=!(net.isHost&&r.mode==='private');
+  $('inviteB').hidden=r.mode==='ranked';
+  renderLobbyStatus();
+}
+function saveRoomSettings(){if(!net||!net.isHost)return;net.ch.send({type:'broadcast',event:'lset',payload:net.settings});rpc('update_room',{p_code:net.code,p_status:null,p_count:null,p_settings:net.settings,p_public:null}).catch(()=>{})}
+function renderLobbyStatus(){
+  if(!net)return;
+  const r=net.room,n=net.members.length,left=net.countEnd?Math.max(0,Math.ceil((net.countEnd-Date.now())/1000)):0,el=$('lStatus');
+  if(r.status==='playing'&&!net.isHost&&!net.started){el.innerHTML='<span class="spin"></span>Spiel läuft gerade<small>Wenn du dabei warst, steigst du gleich wieder ein.</small>';return}
+  if(r.mode==='private')el.innerHTML=net.isHost?`${n} ${n===1?'Spieler':'Spieler'} im Raum<small>Teile den Code oder Link – dann „Starten“.</small>`:`<span class="spin"></span>Warte auf den Host<small>${esc(r.host_name)} startet das Spiel.</small>`;
+  else if(r.mode==='ranked')el.innerHTML=n<2?'<span class="spin"></span>Suche Gegner …<small>Gegner mit ähnlich vielen Trophäen werden bevorzugt.</small>':`Gegner gefunden!<small>Start in ${left} s</small>`;
+  else el.innerHTML=left?`Start in ${left} s<small>${n} von ${QUICK[r.mode].max} Spielern – freie Plätze übernehmen Bots.</small>`:`<span class="spin"></span>Gleich geht's los …`;
+}
+$('codeChip').onclick=async()=>{
+  if(!net)return;const url=location.origin+location.pathname+'?r='+net.code;
+  try{if(navigator.share){await navigator.share({title:'Orbit',text:'Spiel mit mir Orbit! Code: '+net.code,url});return}}catch(e){}
+  try{await navigator.clipboard.writeText(url);notify('Link kopiert ✓ – schick ihn deinen Freunden.',null,null,2500)}catch(e){notify('Code: <b>'+net.code+'</b>')}
+};
+$('leaveB').onclick=()=>{leaveRoom();showMenu()};
+$('startB').onclick=()=>{if(net&&net.isHost)hostStart()};
+$('inviteB').onclick=async()=>{
+  await loadFriends();
+  const on=friends.filter(f=>f.status==='accepted'&&onlineSet.has(f.id));
+  openSheet(`<h2>Freunde einladen</h2><p class="lead">Online-Freunde bekommen sofort eine Einladung. Allen anderen schickst du den Link.</p><div class="list">${on.map(f=>`<div class="row"><div class="av" style="background:${esc(f.avatar_color)}">${esc(f.username[0])}<i class="on"></i></div><div class="nm"><b>${esc(f.username)}</b><small>online</small></div><button class="pill" data-inv="${f.id}">Einladen</button></div>`).join('')||'<div class="empty">Gerade ist kein Freund online.</div>'}</div><button class="big sec" id="shareL">Link teilen</button>`,b=>{b.querySelector('#shareL').onclick=()=>{closeSheet();$('codeChip').click()}});
+};
+function addChat(p){
+  if(!p||typeof p.text!=='string')return;
+  const box=$('msgs'),d=document.createElement('div');d.className='msg'+(p.id===me.id?' me':'')+(p.sys?' sys':'');
+  if(!p.sys){const b=document.createElement('b');b.textContent=p.n;d.append(b)}
+  d.append(document.createTextNode(p.text.slice(0,160)));box.append(d);box.scrollTop=box.scrollHeight;
+  while(box.children.length>60)box.firstChild.remove();
+}
+function sysChat(t){addChat({sys:1,text:t})}
+$('chatF').onsubmit=e=>{e.preventDefault();const v=$('chatIn').value.trim();if(!v||!net)return;$('chatIn').value='';const p={id:me.id,n:me.username,text:v};addChat(p);net.ch.send({type:'broadcast',event:'chat',payload:p})};
+
+/* ---------- Online: Spiel ---------- */
+function hostStart(){
+  if(!net||net.started)return;
+  const r=net.room,S=net.settings,q=QUICK[r.mode];
+  const humans=net.members.slice(0,q.max);
+  const players=humans.map((m,i)=>({name:m.n,bot:false,uid:m.id,team:i%2}));
+  let total=players.length;
+  if(r.mode==='private')total=Math.min(10,players.length+(S.bots|0));
+  else if(r.mode==='quick')total=6;
+  else if(r.mode==='teams')total=Math.max(4,Math.ceil(players.length/2)*2,6);
+  let bi=1;while(players.length<total){players.push({name:'Bot '+E.PNAME[players.length%10],bot:true,team:players.length%2});bi++}
+  if(players.length<2)players.push({name:'Bot Rot',bot:true,team:1});
+  const mi=S.map>=0?S.map:Math.floor(Math.random()*E.MAPS.length);
+  const {WW,WH}=E.worldDims(players.length,S.planets||30,cvW(),cvH(),false);
+  const cfg={map:mi,planets:S.planets||30,hold:S.hold??15,diff:S.diff??1,teams:r.mode==='teams',mode:r.mode,WW,WH,players};
+  net.cfg=cfg;net.started=true;gameKind='online';
+  net.ch.send({type:'broadcast',event:'start',payload:cfg});
+  rpc('update_room',{p_code:net.code,p_status:'playing',p_count:humans.length,p_settings:null,p_public:null}).catch(()=>{});
+  showGame();
+  E.start({...cfg,role:'host',me:players.findIndex(p=>p.uid===me.id)});
+  hint('Du spielst '+E.PNAME[Math.max(0,players.findIndex(p=>p.uid===me.id))]+' · Karte: '+E.MAPS[mi].n,3500);
+}
+function clientStart(cfg){
+  if(!net||!cfg||!Array.isArray(cfg.players))return;
+  const slot=cfg.players.findIndex(p=>p.uid===me.id);
+  net.cfg=cfg;net.started=true;net.hostSeen=Date.now();gameKind='online';
+  showGame();
+  E.start({...cfg,role:'client',me:slot});
+  hint(slot<0?'Du schaust zu':'Du spielst '+E.PNAME[slot]+' · Karte: '+E.MAPS[cfg.map].n,3500);
+}
+const cvW=()=>$('cv').clientWidth||390,cvH=()=>$('cv').clientHeight||760;
+function sendEmote(e){
+  const G=E.state();if(!G||!net||G.me<0)return;
+  E.showEmote(G.me,e);net.ch.send({type:'broadcast',event:'emote',payload:{slot:G.me,e}});
+}
+
+/* ---------- Engine starten ---------- */
+E.init($('cv'),{
+  onHud,onEnd,
+  onCmd:c=>{if(net)net.ch.send({type:'broadcast',event:'cmd',payload:{uid:me.id,c}})},
+  onSnap:s=>{if(net&&net.isHost)net.ch.send({type:'broadcast',event:'snap',payload:s})},
+  onHint:k=>{if(k==='tapPlanet'&&!store.get('orbit.tut'))hint('Jetzt ein Ziel antippen – z. B. einen grauen Planeten',4000);else if(k===null){if(!store.get('orbit.tut')){store.set('orbit.tut',1);hint('Stark! Ring voll = Planet erobert.',3000)}}},
+  onDemoEnd:()=>{if($('menu').classList.contains('on')||$('lobby').classList.contains('on'))demo()}
+});
+renderMode();renderMapCard();goTab('kampf');demo();
+
+(async()=>{
+  try{
+    const mod=await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm');
+    sb=mod.createClient(SB_URL,SB_KEY,{auth:{persistSession:false},realtime:{params:{eventsPerSecond:40}}});
+    await ensureAuth();renderMe();startPresence();loadFriends();
+    setInterval(()=>{rpc('touch').catch(()=>{})},60000);
+    const code=new URLSearchParams(location.search).get('r');
+    if(code)enterRoom(code);
+  }catch(e){
+    console.error(e);notify('Offline – Training geht trotzdem. Online-Funktionen sind gerade nicht erreichbar.',null,null,6000);
+  }
+})();
