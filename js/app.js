@@ -118,7 +118,7 @@ $('tabbar').onclick=e=>{const b=e.target.closest('button');if(b)goTab(b.dataset.
 
 /* ---------- Kampf-Seite ---------- */
 const MODEINFO={
-  training:['gegen Bots','Gegen 1–9 Bots in Ruhe üben – mit deinen Einstellungen.'],
+  training:['gegen Bots','Gegen 1–9 Bots üben. Ab Bot-Stärke Mittel gibt es Gala für jeden Sieg.'],
   quick:['Schnelles Spiel','Jeder gegen jeden mit Spielern online. Leere Plätze füllen Bots.'],
   ranked:['um Trophäen','1 gegen 1 um Trophäen: +30 bei Sieg, −20 bei Niederlage.'],
   teams:['3 gegen 3','Zwei Teams – haltet gemeinsam die Mehrheit.'],
@@ -353,11 +353,13 @@ async function onEnd(r){
   if(gameKind==='arcade')return arcEnd(r);
   const G=E.state();
   let delta=null;const before=me?{xp:me.xp,level:me.level}:null;
+  const tDiff=G?G.diff|0:0,tBots=G?G.players.length-1:0;let tEarn=null,tCap=false;
   if(me&&G&&!G.demo&&G.me>=0){
     try{
       if(r.mode==='ranked'){const d=await rpc('record_ranked',{p_won:r.won,p_room:net?net.code:''});delta=d.delta}
       else await rpc('record_game',{p_won:r.won});
     }catch(e){}
+    if(gameKind==='training'&&r.won&&tDiff>=1){try{const x=await rpc('training_win',{p_diff:tDiff,p_bots:tBots});tEarn=x.earned;tCap=x.earned<(tDiff===2?120:60)*tBots}catch(e){}}
     await refreshMe();
   }
   const after=me?{xp:me.xp,level:me.level}:null;
@@ -378,6 +380,8 @@ async function onEnd(r){
       <h2>${win?'Sieg!':'Niederlage'}</h2><p>${win?(r.teams?'Dein Team hat die Galaxie erobert.':'Die Galaxie gehört dir.'):(r.winners.length?esc(r.winners.join(', '))+' '+(r.winners.length>1?'haben':'hat')+' gewonnen.':'Niemand hat überlebt.')}</p>
       ${delta!=null?`<div class="delta ${delta>0?'up':'dn'}">${TROPHY.replace('<svg','<svg width="18" height="18"')}${delta>0?'+':''}${delta}</div>`:''}
       ${galaP?`<div class="gdelta" id="eGala"><span class="spin"></span>Pott wird ausgezahlt …</div>`:''}
+      ${tEarn!=null?(tEarn>0?`<div class="gdelta up">${GICO}<b>+${fmtG(tEarn)}</b><span>${tCap?'Tageslimit erreicht':'Gala verdient'}</span></div>`:`<div class="gdelta">${GICO}<span>Tageslimit für Gala erreicht – morgen geht's weiter</span></div>`):''}
+      ${gameKind==='training'&&r.won&&tDiff===0&&me?`<div class="gdelta">${GICO}<span>Stell die Bots auf Mittel oder Schwer, um Gala zu verdienen</span></div>`:''}
       <div class="sg"><div><b>${m}:${String(s).padStart(2,'0')}</b><span>Spielzeit</span></div><div><b>${r.st.cap}</b><span>Eroberungen</span></div><div><b>${r.st.peak}</b><span>max. Flotte</span></div></div>
       ${after?`<div class="xpend"><div class="xph"><span>Level <b id="eLv">${before?before.level:after.level}</b></span><span>${win?'+20':'+5'} XP</span></div><div class="xpt"><i id="eXp" style="width:${before?before.xp%100:0}%"></i></div></div>`:''}</div>
       ${online&&net&&net.room&&net.room.mode==='private'?'<button class="big" id="eLobby">Zurück zur Lobby</button>':`<button class="big gold" id="eAgain">Nochmal</button>`}
@@ -413,7 +417,9 @@ function galaSheet(){
       <li><b>Einsatz</b> – In Online-Spielen zahlt jeder Spieler den Einsatz in den Pott: 1.000 Gala im Schnellen Spiel, Team und Ranked, im eigenen Raum legt der Host den Einsatz fest.</li>
       <li><b>Gewinner bekommt alles</b> – Wer gewinnt, kassiert den kompletten Pott. Im Team wird er unter den Gewinnern geteilt.</li>
       <li><b>Bots zahlen nichts</b> – Gewinnt ein Bot, bekommt jeder seinen Einsatz zurück.</li>
-      <li><b>Nachschub</b> – Jeden Tag gibt es 1.000 Gala gratis.</li></ol>
+      <li><b>Verdienen</b> – Arcade-Level beim ersten Mal: 110 bis 2.200 Gala (Bosse doppelt). Tägliche Herausforderung: 500. Training-Siege ab Bot-Stärke Mittel: 60 pro Bot, auf Schwer 120.</li>
+      <li><b>Tageslimit</b> – Training und Arcade-Wiederholungen bringen bis zu 3.000 Gala pro Tag.</li>
+      <li><b>Gratis</b> – Jeden Tag gibt es 1.000 Gala geschenkt.</li></ol>
       <p class="gnote">Gala Credits sind reines Spielgeld. Man kann sie nicht kaufen und nicht auszahlen.</p></div>`,b=>{
     b.querySelector('#gClaim').onclick=async e=>{if(!galaFree())return;e.target.disabled=true;try{me=await rpc('claim_gala');renderMe();sfx.levelup();notify('+1.000 Gala abgeholt!',null,null,2500);closeSheet()}catch(err){e.target.disabled=false;notify(errMsg(err))}};
   });
@@ -471,15 +477,17 @@ function ruleChips(d){
   if(a.meteors)ch.push(['Meteoriten','alle '+a.meteors+' s']);if(a.limit)ch.push(['Zeitlimit',Math.floor(a.limit/60)+':'+String(a.limit%60).padStart(2,'0')]);
   return ch.map(([k,v])=>`<div><b>${esc(v)}</b><span>${esc(k)}</span></div>`).join('');
 }
+const arcReward=d=>d.daily?500:(100+d.n*10)*(d.n%10===0?2:1);
 function openLevel(d){
   const C=d.chapter,B=d.bots.find(b=>b.boss);
+  const firstClear=d.daily?!streakNow().done:d.n>arcLvl(),rw=firstClear?arcReward(d):50;
   const title=d.daily?'Tägliche Herausforderung':B&&!d.daily?esc(B.name):'Level '+d.n;
   const sub=d.daily?new Date().toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long'}):'Kapitel '+(d.c+1)+' · '+esc(C.n)+(B?' · Boss':'');
   const intro=d.intro.map(k=>INTRO[k]?`<div class="lvnew"><span>Neu</span><b>${esc(INTRO[k][0])}</b><p>${esc(INTRO[k][1])}</p></div>`:'').join('');
   const ab=d.arc.abil.length?`<div class="lvab">${d.arc.abil.map(k=>`<span>${ABI[k][1]}${ABI[k][0]}</span>`).join('')}</div>`:'';
   openSheet(`<div class="lvh" style="--cc:${C?C.col:'#ffc94d'}"><small>${sub}</small><h2>${title}</h2><p class="lead">${esc(d.goal)}</p></div>
     ${B?`<div class="bossc"><span>${CROWN}</span><div><b>${esc(B.name)}</b><p>${esc(B.boss.d)}</p></div></div>`:''}
-    <div class="lvch">${ruleChips(d)}</div>${intro}${ab?'<div class="lbl" style="margin:14px 2px 8px">Deine Booster</div>'+ab:''}
+    <div class="lvch">${ruleChips(d)}</div><div class="gpot lvrw">${GICO}Belohnung <b>+${fmtG(d.daily&&!firstClear?0:rw)} Gala</b>${firstClear?'':d.daily?' · heute schon geholt':' · Wiederholung'}</div>${intro}${ab?'<div class="lbl" style="margin:14px 2px 8px">Deine Booster</div>'+ab:''}
     <button class="big" id="lvGo">${d.daily&&streakNow().done?'Nochmal spielen':'Spielen'}</button>`,b=>{b.querySelector('#lvGo').onclick=()=>{closeSheet();startArcade(d)}});
 }
 function startArcade(d){
@@ -511,7 +519,7 @@ async function arcSync(){
   renderMe();renderArcBadge();
 }
 async function arcEnd(r){
-  const d=curArc,win=r.won,before=me?me.level:0,L0=arcLvl();
+  const d=curArc,win=r.won,before=me?me.level:0,L0=arcLvl(),g0=me?me.gala|0:0;
   let first=false,chapDone=false,xp=0,streak=null;
   if(win){
     if(d.daily){
@@ -524,7 +532,7 @@ async function arcEnd(r){
     }
     if(me)renderMe();
   }
-  const lvUp=me&&me.level>before;
+  const lvUp=me&&me.level>before,gEarn=me?(me.gala|0)-g0:0;
   const col=win?(d.chapter?d.chapter.col:'#ffc94d'):'#ff5d73';
   const m=Math.floor(r.t/60),s=Math.floor(r.t%60);
   const TIPS=['Erobere zuerst nahe, kleine Planeten – sie füllen sich schnell.','Halte Truppen auf deinen Planeten zur Verteidigung zurück.','Kristalle und Sonnen zählen doppelt – sie entscheiden das Spiel.','Greife an, wenn der Gegner gerade woanders kämpft.','Nutze deine Booster im richtigen Moment – z. B. Schild bei einer Angriffswelle.'];
@@ -537,6 +545,7 @@ async function arcEnd(r){
     openSheet(`<div class="endt arcend" style="--cc:${col}">
       ${chapDone?`<div class="unl"><div class="bigav avx" style="--c:${d.chapter.col}">${emb(BASE_EMBLEMS+d.c)}</div><small>Neues Emblem freigeschaltet</small></div>`:`<svg class="endbadge" viewBox="0 0 84 84"><circle cx="42" cy="42" r="38" fill="${col}" opacity=".14"/><circle cx="42" cy="42" r="26" fill="${col}" opacity=".9"/><ellipse cx="42" cy="42" rx="40" ry="13" fill="none" stroke="${col}" stroke-width="2.5" transform="rotate(-20 42 42)"/>${win?'<path d="M30 43l8 8 16-17" fill="none" stroke="#06202c" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>':'<path d="M33 33l18 18M51 33L33 51" stroke="#fff" stroke-width="5" stroke-linecap="round"/>'}</svg>`}
       <h2>${title}</h2><p>${lead}</p>
+      ${win&&me?(gEarn>0?`<div class="gdelta up">${GICO}<b>+${fmtG(gEarn)}</b><span>Gala verdient</span></div>`:`<div class="gdelta">${GICO}<span>${d.daily?'Gala gibt es nur beim ersten Sieg am Tag':'Tageslimit für Gala erreicht'}</span></div>`):''}
       <div class="sg"><div><b>${d.daily?'Tag':d.n}</b><span>${d.daily?'Herausforderung':'Level'}</span></div><div><b>${m}:${String(s).padStart(2,'0')}</b><span>Spielzeit</span></div><div><b>${xp?'+'+xp:'–'}</b><span>XP</span></div></div></div>
       ${next?`<button class="big" id="aNext">Weiter: ${next.boss?'Boss':'Level '+next.n}</button>`:win?'':`<button class="big" id="aAgain">Nochmal</button>`}
       ${win&&!next?`<button class="big" id="aAgain">Nochmal spielen</button>`:''}
