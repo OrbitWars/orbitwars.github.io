@@ -539,7 +539,7 @@ function renderLobbyStatus(){
 }
 $('codeChip').onclick=async()=>{
   if(!net)return;const url=location.origin+location.pathname+'?r='+net.code;
-  try{if(navigator.share){await navigator.share({title:'Orbit',text:'Spiel mit mir Orbit! Code: '+net.code,url});return}}catch(e){}
+  try{if(navigator.share){await navigator.share({title:'OrbitWars',text:'Spiel mit mir OrbitWars! Code: '+net.code,url});return}}catch(e){}
   try{await navigator.clipboard.writeText(url);notify('Link kopiert ✓ – schick ihn deinen Freunden.',null,null,2500)}catch(e){notify('Code: <b>'+net.code+'</b>')}
 };
 $('leaveB').onclick=()=>{leaveRoom();showMenu()};
@@ -608,7 +608,7 @@ function onbStep(s,offline){
   const o=$('onbBody');
   if(s==='welcome'){
     o.innerHTML=`<div class="ow"><div class="omark"><svg viewBox="0 0 120 120"><defs><radialGradient id="og" cx=".32" cy=".3"><stop offset="0" stop-color="#e8f8ff"/><stop offset=".55" stop-color="#62d2ff"/><stop offset="1" stop-color="#0d3a5c"/></radialGradient></defs><ellipse cx="60" cy="60" rx="54" ry="17" fill="none" stroke="rgba(255,255,255,.25)" stroke-width="1.2" transform="rotate(-18 60 60)"/><circle cx="60" cy="60" r="27" fill="url(#og)"/><circle class="moon" cx="108" cy="44" r="4" fill="#fff"/></svg></div>
-      <h1 class="owt">ORBIT</h1><p class="ows">Besiedle Planeten. Führe deine Flotte. Erobere die Galaxie.</p></div>
+      <h1 class="owt">ORBIT<em>WARS</em></h1><p class="ows">Besiedle Planeten. Führe deine Flotte. Erobere die Galaxie.</p></div>
       <div class="oact"><button class="obig" id="oGo">Loslegen</button>${offline?'':'<button class="olink" id="oLogin">Ich habe schon ein Konto</button>'}</div>`;
     $('oGo').onclick=()=>{unlock();sfx.select();onbStep('profile',offline)};
     const l=$('oLogin');if(l)l.onclick=()=>{unlock();loginSheet()};
