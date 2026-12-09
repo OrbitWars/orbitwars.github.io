@@ -12,7 +12,7 @@ const settings=Object.assign({bots:3,diff:1,planets:30,hold:15,map:0,mode:'train
 const prefs=Object.assign({vib:true,fx:true},store.get('orbit.prefs',{}));
 E.opts.vib=prefs.vib;E.opts.fx=prefs.fx;
 const saveSet=()=>store.set('orbit.settings',settings);
-const AVCOL=['#46c8ff','#ff5d73','#ffb547','#a07bff','#5ee38b','#ff7ad9','#ff8f4d','#3fe0d0','#d7e35a','#8a97b8'];
+const AVCOL=['#62d2ff','#ff6a6a','#f2c86b','#a58bff','#5fe0a0','#ff8fc8','#ff9a5c','#4fe0d0','#d4e26a','#c8d0e6'];
 const LEAGUES=[[0,'Bronze','#d39a6a'],[400,'Silber','#c9d2dc'],[800,'Gold','#ffc94a'],[1200,'Platin','#7ff0e0'],[1600,'Diamant','#8ab8ff'],[2000,'Champion','#ff7ad9']];
 const league=t=>{let l=LEAGUES[0];for(const x of LEAGUES)if(t>=x[0])l=x;return l};
 const EMOTES=['👍','😂','😡','😱','GG','🔥','💪','😎'];
@@ -34,7 +34,7 @@ function notify(html,btn,cb,ms=4200){
 }
 const ERR={name_taken:'Der Name ist schon vergeben.',not_found:'Spieler nicht gefunden.',self:'Das bist du selbst.',in_clan:'Du bist schon in einem Clan.',full:'Der Clan ist voll.',login_failed:'Name oder Passwort falsch.',pw_short:'Passwort mit mindestens 6 Zeichen.'};
 const errMsg=e=>{const m=String(e.message||e);for(const k in ERR)if(m.includes(k))return ERR[k];if(m.includes('duplicate')||m.includes('unique'))return 'Der Name ist schon vergeben.';return 'Das hat nicht geklappt. Versuch es nochmal.'};
-function avatarStyle(el,color,name){el.style.background=color;el.textContent=(name||'?').trim().charAt(0).toUpperCase()}
+function avatarStyle(el,color,name){el.style.background=`radial-gradient(120% 120% at 30% 20%,#fff6,transparent 45%),${color}`;el.textContent=(name||'?').trim().charAt(0).toUpperCase()}
 
 /* ---------- Sheet ---------- */
 function openSheet(html,setup){
@@ -60,7 +60,7 @@ async function refreshMe(){const {data}=await sb.from('players').select('*').eq(
 function renderMe(){
   if(!me)return;
   avatarStyle($('avB'),me.avatar_color,me.username);avatarStyle($('bigAv'),me.avatar_color,me.username);
-  $('pName').textContent=me.username;$('pLv').textContent=me.level;$('pXp').style.width=(me.xp%100)+'%';
+  $('pName').textContent=me.username;$('pLv').textContent='LV '+me.level;$('pXp').style.width=(me.xp%100)+'%';
   $('pTrN').textContent=me.trophies;
   const L=league(me.trophies);$('league').textContent=L[1]+'-Liga';$('league').style.color=L[2];
   if(document.activeElement!==$('nameIn'))$('nameIn').value=me.username;
