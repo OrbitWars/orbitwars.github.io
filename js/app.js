@@ -1,5 +1,7 @@
 // Orbit – App: Menü, Konten, Online-Lobbys, Freunde, Clans, Rangliste
 import * as E from './engine.js';
+import {sfx,setSound,unlock} from './sfx.js';
+import {emb,avStyle,EMBLEMS} from './emblems.js';
 
 const SB_URL='https://vvclndyoemrmyfbjzoez.supabase.co';
 const SB_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZ2Y2xuZHlvZW1ybXlmYmp6b2V6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY3NTk3NjEsImV4cCI6MjExMjMzNTc2MX0.2WbcyevyMOeb4ml24yn3opFPauR2vSnz44NcnAWsl60';
@@ -27,14 +29,15 @@ async function rpc(fn,args={}){
   return data;
 }
 let ntT=null;
-function notify(html,btn,cb,ms=4200){
-  const n=$('ntoast');n.innerHTML=`<span>${html}</span>`+(btn?`<button class="pill">${esc(btn)}</button>`:'');
-  if(btn)n.querySelector('button').onclick=()=>{n.classList.remove('on');cb&&cb()};
+function notify(html,btn,cb,ms=4200,btn2,cb2){
+  const n=$('ntoast');n.innerHTML=`<span>${html}</span>`+(btn2?`<button class="pill ghost" data-b="2">${esc(btn2)}</button>`:'')+(btn?`<button class="pill" data-b="1">${esc(btn)}</button>`:'');
+  n.querySelectorAll('button').forEach(b=>b.onclick=()=>{n.classList.remove('on');(b.dataset.b==='1'?cb:cb2)&&(b.dataset.b==='1'?cb:cb2)()});
   n.classList.add('on');clearTimeout(ntT);ntT=setTimeout(()=>n.classList.remove('on'),ms);
+  if(btn)sfx.notify();
 }
 const ERR={name_taken:'Der Name ist schon vergeben.',not_found:'Spieler nicht gefunden.',self:'Das bist du selbst.',in_clan:'Du bist schon in einem Clan.',full:'Der Clan ist voll.',login_failed:'Name oder Passwort falsch.',pw_short:'Passwort mit mindestens 6 Zeichen.'};
 const errMsg=e=>{const m=String(e.message||e);for(const k in ERR)if(m.includes(k))return ERR[k];if(m.includes('duplicate')||m.includes('unique'))return 'Der Name ist schon vergeben.';return 'Das hat nicht geklappt. Versuch es nochmal.'};
-function avatarStyle(el,color,name){el.style.background=`radial-gradient(120% 120% at 30% 20%,#fff6,transparent 45%),${color}`;el.textContent=(name||'?').trim().charAt(0).toUpperCase()}
+function avatarStyle(el,color,_n,e){el.style.setProperty('--c',avStyle(color));el.classList.add('avx');el.innerHTML=emb(e)}
 
 /* ---------- Sheet ---------- */
 function openSheet(html,setup){
@@ -49,17 +52,28 @@ let sheetLocked=false;
 async function ensureAuth(){
   if(auth&&auth.id){
     const {data}=await sb.from('players').select('*').eq('id',auth.id).maybeSingle();
-    if(data){me=data;rpc('touch').catch(()=>{});return}
+    if(data){me=data;rpc('touch').catch(()=>{});return true}
   }
-  const r=await sb.rpc('guest_register',{p_name:''});
+  return false;
+}
+async function registerGuest(name){
+  const r=await sb.rpc('guest_register',{p_name:name||''});
   if(r.error)throw r.error;
   auth={id:r.data.id,token:r.data.token};store.set('orbit.auth',auth);
   const {data}=await sb.from('players').select('*').eq('id',auth.id).single();me=data;
 }
+let started=false;
+function afterAuth(){
+  if(started||!me)return;started=true;
+  renderMe();startPresence();loadFriends();
+  setInterval(()=>{rpc('touch').catch(()=>{})},60000);
+  const code=new URLSearchParams(location.search).get('r');
+  if(code)enterRoom(code);
+}
 async function refreshMe(){const {data}=await sb.from('players').select('*').eq('id',auth.id).single();if(data){me=data;renderMe()}}
 function renderMe(){
   if(!me)return;
-  avatarStyle($('avB'),me.avatar_color,me.username);avatarStyle($('bigAv'),me.avatar_color,me.username);
+  avatarStyle($('avB'),me.avatar_color,me.username,me.emblem);avatarStyle($('bigAv'),me.avatar_color,me.username,me.emblem);
   $('pName').textContent=me.username;$('pLv').textContent='LV '+me.level;$('pXp').style.width=(me.xp%100)+'%';
   $('pTrN').textContent=me.trophies;
   const L=league(me.trophies);$('league').textContent=L[1]+'-Liga';$('league').style.color=L[2];
@@ -77,12 +91,15 @@ function renderAcct(){
     b.querySelector('#lgB').onclick=async()=>{const r=await sb.rpc('login',{p_name:b.querySelector('#lgN').value,p_password:b.querySelector('#lgP').value});if(r.error)return notify(errMsg(r.error));store.set('orbit.auth',{id:r.data.id,token:r.data.token});location.reload()};
   });
 }
-$('colors').onclick=async e=>{const b=e.target.closest('button');if(!b)return;try{me=await rpc('update_profile',{p_name:null,p_color:b.dataset.c});renderMe();trackOnline()}catch(err){notify(errMsg(err))}};
+$('colors').onclick=async e=>{const b=e.target.closest('button');if(!b)return;try{me=await rpc('set_avatar',{p_color:b.dataset.c,p_emblem:me.emblem|0});renderMe();trackOnline()}catch(err){notify(errMsg(err))}};
 $('nameIn').onchange=async()=>{const v=$('nameIn').value.trim();if(v===me.username)return;if(v.length<3)return notify('Name mit mindestens 3 Zeichen.');try{me=await rpc('update_profile',{p_name:v,p_color:null});renderMe();notify('Name geändert ✓')}catch(e){notify(errMsg(e));$('nameIn').value=me.username}};
 $('optVib').checked=prefs.vib;$('optFx').checked=prefs.fx;
 $('optVib').onchange=e=>{prefs.vib=E.opts.vib=e.target.checked;store.set('orbit.prefs',prefs)};
 $('optFx').onchange=e=>{prefs.fx=E.opts.fx=e.target.checked;store.set('orbit.prefs',prefs)};
 $('avB').onclick=()=>goTab('profil');
+$('bigAv').onclick=()=>{if(!me)return;openSheet(`<h2>Emblem wählen</h2><p class="lead">Wird überall neben deinem Namen angezeigt.</p><div class="oemb" id="pEmb">${EMBLEMS.map((_,i)=>`<button class="${i===(me.emblem|0)?'on':''}" data-e="${i}" style="--c:${avStyle(me.avatar_color)}">${emb(i)}</button>`).join('')}</div><button class="big" id="pOk">Fertig</button>`,b=>{
+  b.querySelector('#pEmb').onclick=async e=>{const x=e.target.closest('button');if(!x)return;try{me=await rpc('set_avatar',{p_color:null,p_emblem:+x.dataset.e});renderMe();trackOnline();b.querySelectorAll('#pEmb button').forEach(y=>y.classList.toggle('on',y===x))}catch(err){notify(errMsg(err))}};
+  b.querySelector('#pOk').onclick=closeSheet;})};
 
 /* ---------- Tabs ---------- */
 const TABS=['karten','sozial','kampf','rang','profil'];let tab='kampf';
@@ -164,7 +181,7 @@ $('kartSeg').onclick=e=>{const b=e.target.closest('button');if(!b)return;$('kart
 })();
 
 /* ---------- Online-Status & Einladungen ---------- */
-function trackOnline(){if(onlineCh&&me)onlineCh.track({id:me.id,n:me.username,c:me.avatar_color}).catch(()=>{})}
+function trackOnline(){if(onlineCh&&me)onlineCh.track({id:me.id,n:me.username,c:me.avatar_color,e:me.emblem}).catch(()=>{})}
 function startPresence(){
   onlineCh=sb.channel('online',{config:{presence:{key:me.id}}});
   onlineCh.on('presence',{event:'sync'},()=>{onlineSet=new Set(Object.keys(onlineCh.presenceState()));if(tab==='sozial')renderFriendList()});
@@ -173,7 +190,7 @@ function startPresence(){
   inbox.on('broadcast',{event:'invite'},({payload})=>{
     if(!payload||typeof payload.code!=='string')return;
     if(net)return;
-    notify(`<b>${esc(payload.from)}</b> lädt dich in ein Spiel ein`,'Beitreten',()=>enterRoom(payload.code),9000);
+    notify(`<b>${esc(payload.from)}</b> lädt dich ein`,'Beitreten',()=>enterRoom(payload.code),12000,'Später',null);
   });
   inbox.on('broadcast',{event:'friend'},({payload})=>{notify(`<b>${esc(payload&&payload.from)}</b> möchte dein Freund sein`,'Ansehen',()=>goTab('sozial'),7000);loadFriends()});
   inbox.subscribe();
@@ -187,17 +204,17 @@ function sendInbox(uid,event,payload){
 async function loadFriends(){
   const {data}=await sb.from('friendships').select('*').or(`a.eq.${me.id},b.eq.${me.id}`);
   const rows=data||[],ids=rows.map(r=>r.a===me.id?r.b:r.a);
-  let ps=[];if(ids.length){const r=await sb.from('players').select('id,username,avatar_color,trophies,level').in('id',ids);ps=r.data||[]}
+  let ps=[];if(ids.length){const r=await sb.from('players').select('id,username,avatar_color,emblem,trophies,level').in('id',ids);ps=r.data||[]}
   friends=rows.map(r=>{const id=r.a===me.id?r.b:r.a;return{...(ps.find(p=>p.id===id)||{id,username:'?'}),status:r.status,incoming:r.status==='pending'&&r.requested_by!==me.id}});
   const inc=friends.filter(f=>f.incoming).length;$('socBadge').hidden=!inc;$('socBadge').textContent=inc;
 }
-function renderSocial(){loadFriends().then(renderFriendList);if(!$('sClan').hidden)renderClan()}
+function renderSocial(){loadFriends().then(()=>{renderFriendList();renderRecent()});if(!$('sClan').hidden)renderClan()}
 function renderFriendList(){
   const inc=friends.filter(f=>f.incoming),acc=friends.filter(f=>f.status==='accepted'),out=friends.filter(f=>f.status==='pending'&&!f.incoming);
-  $('reqList').innerHTML=inc.length?`<div class="sub">Anfragen</div><div class="list">${inc.map(f=>`<div class="row"><div class="av" style="background:${esc(f.avatar_color)}">${esc((f.username||'?')[0])}</div><div class="nm"><b>${esc(f.username)}</b><small>möchte dein Freund sein</small></div><button class="pill" data-acc="${f.id}">Annehmen</button><button class="pill red" data-dec="${f.id}">✕</button></div>`).join('')}</div>`:'';
+  $('reqList').innerHTML=inc.length?`<div class="sub">Anfragen</div><div class="list">${inc.map(f=>`<div class="row"><div class="av" data-pid="${f.id}" style="--c:${avStyle(f.avatar_color)}">${emb(f.emblem)}</div><div class="nm"><b>${esc(f.username)}</b><small>möchte dein Freund sein</small></div><button class="pill" data-acc="${f.id}">Annehmen</button><button class="pill red" data-dec="${f.id}">✕</button></div>`).join('')}</div>`:'';
   acc.sort((a,b)=>(onlineSet.has(b.id)?1:0)-(onlineSet.has(a.id)?1:0));
-  $('friendList').innerHTML=(acc.length?`<div class="sub">Freunde · ${acc.filter(f=>onlineSet.has(f.id)).length} online</div>`:'')+acc.map(f=>`<div class="row"><div class="av" style="background:${esc(f.avatar_color)}">${esc((f.username||'?')[0])}${onlineSet.has(f.id)?'<i class="on"></i>':''}</div><div class="nm"><b>${esc(f.username)}</b><small>Level ${f.level|0} · ${onlineSet.has(f.id)?'online':'offline'}</small></div><span class="trn">${TROPHY}${f.trophies|0}</span>${onlineSet.has(f.id)?`<button class="pill" data-inv="${f.id}">Einladen</button>`:''}</div>`).join('')
-   +(out.length?`<div class="sub">Gesendet</div>`+out.map(f=>`<div class="row"><div class="av" style="background:${esc(f.avatar_color)}">${esc((f.username||'?')[0])}</div><div class="nm"><b>${esc(f.username)}</b><small>wartet auf Antwort</small></div><button class="pill red" data-dec="${f.id}">Zurückziehen</button></div>`).join(''):'')
+  $('friendList').innerHTML=(acc.length?`<div class="sub">Freunde · ${acc.filter(f=>onlineSet.has(f.id)).length} online</div>`:'')+acc.map(f=>`<div class="row"><div class="av" data-pid="${f.id}" style="--c:${avStyle(f.avatar_color)}">${emb(f.emblem)}${onlineSet.has(f.id)?'<i class="on"></i>':''}</div><div class="nm"><b>${esc(f.username)}</b><small>Level ${f.level|0} · ${onlineSet.has(f.id)?'online':'offline'}</small></div><span class="trn">${TROPHY}${f.trophies|0}</span>${onlineSet.has(f.id)?`<button class="pill" data-inv="${f.id}">Einladen</button>`:''}</div>`).join('')
+   +(out.length?`<div class="sub">Gesendet</div>`+out.map(f=>`<div class="row"><div class="av" data-pid="${f.id}" style="--c:${avStyle(f.avatar_color)}">${emb(f.emblem)}</div><div class="nm"><b>${esc(f.username)}</b><small>wartet auf Antwort</small></div><button class="pill red" data-dec="${f.id}">Zurückziehen</button></div>`).join(''):'')
    +(!acc.length&&!out.length?'<div class="empty">Noch keine Freunde. Gib oben einen Spielernamen ein – deinen eigenen findest du im Profil.</div>':'');
 }
 document.addEventListener('click',async e=>{
@@ -237,12 +254,12 @@ async function renderClan(){
   }
   const [{data:clan},{data:members},{data:msgs}]=await Promise.all([
     sb.from('clans').select('*').eq('id',me.clan_id).single(),
-    sb.from('players').select('id,username,avatar_color,trophies,level').eq('clan_id',me.clan_id).order('trophies',{ascending:false}),
+    sb.from('players').select('id,username,avatar_color,emblem,trophies,level').eq('clan_id',me.clan_id).order('trophies',{ascending:false}),
     sb.from('clan_messages').select('*').eq('clan_id',me.clan_id).order('created_at',{ascending:false}).limit(50)]);
   const total=(members||[]).reduce((s,m)=>s+m.trophies,0);
   box.innerHTML=`<div class="card glass"><div class="clanhd"><div class="cbadge" style="background:${esc(clan.badge_color)}">${esc(clan.tag)}</div><div style="flex:1"><b>${esc(clan.name)}</b><small>${(members||[]).length}/50 Mitglieder · ${total} Trophäen</small></div><button class="pill red" id="cLeave">Verlassen</button></div>${clan.description?`<p class="lead" style="margin:10px 0 0;color:var(--mut)">${esc(clan.description)}</p>`:''}</div>
     <div class="card glass chatbox"><h3>Clan-Chat</h3><div class="msgs" id="cMsgs"></div><form class="addrow" id="cChat" style="padding:0"><input id="cIn" placeholder="Nachricht an den Clan…" maxlength="300" autocomplete="off"><button class="pill">Senden</button></form></div>
-    <div class="sub">Mitglieder</div><div class="list">${(members||[]).map((m,i)=>`<div class="row${m.id===me.id?' me':''}"><span class="rk">${i+1}</span><div class="av" style="background:${esc(m.avatar_color)}">${esc(m.username[0])}${onlineSet.has(m.id)?'<i class="on"></i>':''}</div><div class="nm"><b>${esc(m.username)}${m.id===clan.owner_id?' · Anführer':''}</b><small>Level ${m.level}</small></div><span class="trn">${TROPHY}${m.trophies}</span></div>`).join('')}</div>`;
+    <div class="sub">Mitglieder</div><div class="list">${(members||[]).map((m,i)=>`<div class="row${m.id===me.id?' me':''}"><span class="rk">${i+1}</span><div class="av" data-pid="${m.id}" style="--c:${avStyle(m.avatar_color)}">${emb(m.emblem)}${onlineSet.has(m.id)?'<i class="on"></i>':''}</div><div class="nm"><b>${esc(m.username)}${m.id===clan.owner_id?' · Anführer':''}</b><small>Level ${m.level}</small></div><span class="trn">${TROPHY}${m.trophies}</span></div>`).join('')}</div>`;
   const cm=box.querySelector('#cMsgs');
   const add=m=>{const d=document.createElement('div');d.className='msg'+(m.player_id===me.id?' me':'');const b=document.createElement('b');b.textContent=m.username;d.append(b,document.createTextNode(m.body));cm.append(d);cm.scrollTop=cm.scrollHeight};
   (msgs||[]).reverse().forEach(add);
@@ -258,10 +275,10 @@ document.addEventListener('click',()=>{},true);
 async function renderRank(){
   const L=league(me?me.trophies:0);
   $('leagues').innerHTML=LEAGUES.map(l=>`<div class="lg${l===L?' cur':''}"><b style="color:${l[2]}">${l[1]}</b>ab ${l[0]}</div>`).join('');
-  const [{data},{count}]=await Promise.all([sb.from('players').select('id,username,avatar_color,trophies,level').order('trophies',{ascending:false}).order('wins',{ascending:false}).limit(50),
+  const [{data},{count}]=await Promise.all([sb.from('players').select('id,username,avatar_color,emblem,trophies,level').order('trophies',{ascending:false}).order('wins',{ascending:false}).limit(50),
     sb.from('players').select('id',{count:'exact',head:true}).gt('trophies',me.trophies)]);
-  const rows=(data||[]).map((p,i)=>`<div class="row${p.id===me.id?' me':''}"><span class="rk">${i+1}</span><div class="av" style="background:${esc(p.avatar_color)}">${esc(p.username[0])}</div><div class="nm"><b>${esc(p.username)}</b><small>${league(p.trophies)[1]} · Level ${p.level}</small></div><span class="trn">${TROPHY}${p.trophies}</span></div>`);
-  if(!(data||[]).some(p=>p.id===me.id))rows.push(`<div class="sub">Dein Platz</div><div class="row me"><span class="rk">${(count||0)+1}</span><div class="av" style="background:${esc(me.avatar_color)}">${esc(me.username[0])}</div><div class="nm"><b>${esc(me.username)}</b><small>${L[1]}</small></div><span class="trn">${TROPHY}${me.trophies}</span></div>`);
+  const rows=(data||[]).map((p,i)=>`<div class="row${p.id===me.id?' me':''}"><span class="rk">${i+1}</span><div class="av" data-pid="${p.id}" style="--c:${avStyle(p.avatar_color)}">${emb(p.emblem)}</div><div class="nm"><b>${esc(p.username)}</b><small>${league(p.trophies)[1]} · Level ${p.level}</small></div><span class="trn">${TROPHY}${p.trophies}</span></div>`);
+  if(!(data||[]).some(p=>p.id===me.id))rows.push(`<div class="sub">Dein Platz</div><div class="row me"><span class="rk">${(count||0)+1}</span><div class="av" data-pid="${me.id}" style="--c:${avStyle(me.avatar_color)}">${emb(me.emblem)}</div><div class="nm"><b>${esc(me.username)}</b><small>${L[1]}</small></div><span class="trn">${TROPHY}${me.trophies}</span></div>`);
   $('rankList').innerHTML=rows.join('');
 }
 
@@ -330,14 +347,15 @@ addEventListener('keydown',e=>{
 
 async function onEnd(r){
   const G=E.state();
-  let delta=null;
+  let delta=null;const before=me?{xp:me.xp,level:me.level}:null;
   if(me&&G&&!G.demo&&G.me>=0){
     try{
       if(r.mode==='ranked'){const d=await rpc('record_ranked',{p_won:r.won,p_room:net?net.code:''});delta=d.delta}
       else await rpc('record_game',{p_won:r.won});
     }catch(e){}
-    refreshMe();
+    await refreshMe();
   }
+  const after=me?{xp:me.xp,level:me.level}:null;
   const win=r.won,col=win?'#46c8ff':'#ff5d73';
   const m=Math.floor(r.t/60),s=Math.floor(r.t%60);
   const online=gameKind==='online';
@@ -347,14 +365,18 @@ async function onEnd(r){
       <h2>${win?'Sieg!':'Niederlage'}</h2><p>${win?(r.teams?'Dein Team hat die Galaxie erobert.':'Die Galaxie gehört dir.'):(r.winners.length?esc(r.winners.join(', '))+' '+(r.winners.length>1?'haben':'hat')+' gewonnen.':'Niemand hat überlebt.')}</p>
       ${delta!=null?`<div class="delta ${delta>0?'up':'dn'}">${TROPHY.replace('<svg','<svg width="18" height="18"')}${delta>0?'+':''}${delta}</div>`:''}
       <div class="sg"><div><b>${m}:${String(s).padStart(2,'0')}</b><span>Spielzeit</span></div><div><b>${r.st.cap}</b><span>Eroberungen</span></div><div><b>${r.st.peak}</b><span>max. Flotte</span></div></div>
-      <p style="margin:8px 0 0">${win?'+20':'+5'} XP</p></div>
+      ${after?`<div class="xpend"><div class="xph"><span>Level <b id="eLv">${before?before.level:after.level}</b></span><span>${win?'+20':'+5'} XP</span></div><div class="xpt"><i id="eXp" style="width:${before?before.xp%100:0}%"></i></div></div>`:''}</div>
       ${online&&net&&net.room&&net.room.mode==='private'?'<button class="big" id="eLobby">Zurück zur Lobby</button>':`<button class="big gold" id="eAgain">Nochmal</button>`}
       <button class="big sec" id="eMenu">Hauptmenü</button>`,b=>{
       const ag=b.querySelector('#eAgain'),lb=b.querySelector('#eLobby');
       if(ag)ag.onclick=()=>{sheetLocked=false;closeSheet();if(online){leaveRoom();quickMatch(r.mode)}else startTraining()};
       if(lb)lb.onclick=()=>{sheetLocked=false;closeSheet();backToLobby()};
       b.querySelector('#eMenu').onclick=()=>{sheetLocked=false;closeSheet();if(online)leaveRoom();showMenu()};
+      if(after&&before){setTimeout(()=>{const x=b.querySelector('#eXp');if(!x)return;
+        if(after.level>before.level){x.style.width='100%';setTimeout(()=>{b.querySelector('#eLv').textContent=after.level;x.style.transition='none';x.style.width='0%';requestAnimationFrame(()=>{x.style.transition='';x.style.width=(after.xp%100)+'%'});sfx.levelup();notify('Level '+after.level+' erreicht! 🎖️',null,null,3000)},700)}
+        else x.style.width=(after.xp%100)+'%'},450)}
     });
+    win?sfx.win():sfx.lose();
   },700);
 }
 
@@ -411,7 +433,7 @@ async function enterRoom(code){
   ch.on('broadcast',{event:'emote'},({payload})=>{if(payload&&EMOTES.includes(payload.e))E.showEmote(payload.slot,payload.e)});
   ch.on('broadcast',{event:'lobby'},()=>{if(!net.isHost)backToLobby(true)});
   ch.on('broadcast',{event:'close'},()=>{if(!net.isHost){notify('Der Host hat den Raum geschlossen.');leaveRoom();showMenu()}});
-  ch.subscribe(st=>{if(st==='SUBSCRIBED')ch.track({id:me.id,n:me.username,c:me.avatar_color,tr:me.trophies,at:Date.now()})});
+  ch.subscribe(st=>{if(st==='SUBSCRIBED')ch.track({id:me.id,n:me.username,c:me.avatar_color,e:me.emblem,tr:me.trophies,at:Date.now()})});
   if(room.status==='playing'&&!isHost){notify('<span class="spin"></span>Spiel läuft – verbinde neu …',null,null,4000)}
   showLobby();
   if(isHost){
@@ -480,7 +502,7 @@ function renderLobby(){
   $('lTitle').textContent=q.label;
   $('lCode').textContent=net.code;
   const teams=r.mode==='teams';
-  const slots=net.members.slice(0,q.max).map((m,i)=>`<div class="slot${teams?' t'+(i%2):''}"><div class="av" style="background:${esc(m.c)}">${esc((m.n||'?')[0])}</div><div class="nm"><b>${esc(m.n)}${m.id===me.id?' (du)':''}</b><small>${m.id===r.host_id?'Host · ':''}${TROPHY.replace('<svg','<svg width="11" height="11" style="vertical-align:-1px"')} ${m.tr|0}</small></div></div>`);
+  const slots=net.members.slice(0,q.max).map((m,i)=>`<div class="slot${teams?' t'+(i%2):''}" data-pid="${esc(m.id)}"><div class="av" style="--c:${avStyle(m.c)}">${emb(m.e)}</div><div class="nm"><b>${esc(m.n)}${m.id===me.id?' (du)':''}</b><small>${m.id===r.host_id?'Host · ':''}${TROPHY.replace('<svg','<svg width="11" height="11" style="vertical-align:-1px"')} ${m.tr|0}</small></div></div>`);
   const free=Math.max(0,(r.mode==='private'?Math.min(10,net.members.length+ (S.bots|0)):q.max)-net.members.length);
   for(let i=0;i<Math.min(free,8);i++)slots.push(`<div class="slot emptys">${r.mode==='ranked'?'Warte auf Gegner …':r.mode==='private'?'Bot':'Frei – sonst Bot'}</div>`);
   $('slots').innerHTML=slots.join('');
@@ -525,7 +547,7 @@ $('startB').onclick=()=>{if(net&&net.isHost)hostStart()};
 $('inviteB').onclick=async()=>{
   await loadFriends();
   const on=friends.filter(f=>f.status==='accepted'&&onlineSet.has(f.id));
-  openSheet(`<h2>Freunde einladen</h2><p class="lead">Online-Freunde bekommen sofort eine Einladung. Allen anderen schickst du den Link.</p><div class="list">${on.map(f=>`<div class="row"><div class="av" style="background:${esc(f.avatar_color)}">${esc(f.username[0])}<i class="on"></i></div><div class="nm"><b>${esc(f.username)}</b><small>online</small></div><button class="pill" data-inv="${f.id}">Einladen</button></div>`).join('')||'<div class="empty">Gerade ist kein Freund online.</div>'}</div><button class="big sec" id="shareL">Link teilen</button>`,b=>{b.querySelector('#shareL').onclick=()=>{closeSheet();$('codeChip').click()}});
+  openSheet(`<h2>Freunde einladen</h2><p class="lead">Online-Freunde bekommen sofort eine Einladung. Allen anderen schickst du den Link.</p><div class="list">${on.map(f=>`<div class="row"><div class="av" data-pid="${f.id}" style="--c:${avStyle(f.avatar_color)}">${emb(f.emblem)}<i class="on"></i></div><div class="nm"><b>${esc(f.username)}</b><small>online</small></div><button class="pill" data-inv="${f.id}">Einladen</button></div>`).join('')||'<div class="empty">Gerade ist kein Freund online.</div>'}</div><button class="big sec" id="shareL">Link teilen</button>`,b=>{b.querySelector('#shareL').onclick=()=>{closeSheet();$('codeChip').click()}});
 };
 function addChat(p){
   if(!p||typeof p.text!=='string')return;
@@ -552,7 +574,7 @@ function hostStart(){
   const mi=S.map>=0?S.map:Math.floor(Math.random()*E.MAPS.length);
   const {WW,WH}=E.worldDims(players.length,S.planets||30,cvW(),cvH(),false);
   const cfg={map:mi,planets:S.planets||30,hold:S.hold??15,diff:S.diff??1,teams:r.mode==='teams',mode:r.mode,WW,WH,players};
-  net.cfg=cfg;net.started=true;gameKind='online';
+  net.cfg=cfg;net.started=true;gameKind='online';rememberPlayers(players);
   net.ch.send({type:'broadcast',event:'start',payload:cfg});
   rpc('update_room',{p_code:net.code,p_status:'playing',p_count:humans.length,p_settings:null,p_public:null}).catch(()=>{});
   showGame();
@@ -562,7 +584,7 @@ function hostStart(){
 function clientStart(cfg){
   if(!net||!cfg||!Array.isArray(cfg.players))return;
   const slot=cfg.players.findIndex(p=>p.uid===me.id);
-  net.cfg=cfg;net.started=true;net.hostSeen=Date.now();gameKind='online';
+  net.cfg=cfg;net.started=true;net.hostSeen=Date.now();gameKind='online';rememberPlayers(cfg.players);
   showGame();
   E.start({...cfg,role:'client',me:slot});
   hint(slot<0?'Du schaust zu':'Du spielst '+E.PNAME[slot]+' · Karte: '+E.MAPS[cfg.map].n,3500);
@@ -573,12 +595,156 @@ function sendEmote(e){
   E.showEmote(G.me,e);net.ch.send({type:'broadcast',event:'emote',payload:{slot:G.me,e}});
 }
 
+
+/* ---------- Start & Anmeldung ---------- */
+function bootDone(){const b=$('boot');if(!b||b.classList.contains('gone'))return;b.classList.add('gone');setTimeout(()=>b.remove(),900)}
+let onbName='',onbColor=AVCOL[0],onbEmb=0,nameOk=true,nameT=null;
+function showOnboarding(offline){
+  const o=$('onb');o.classList.add('on');
+  if(me){onbName=me.username;onbColor=me.avatar_color;onbEmb=me.emblem|0}
+  onbStep('welcome',offline);
+}
+function onbStep(s,offline){
+  const o=$('onbBody');
+  if(s==='welcome'){
+    o.innerHTML=`<div class="ow"><div class="omark"><svg viewBox="0 0 120 120"><defs><radialGradient id="og" cx=".32" cy=".3"><stop offset="0" stop-color="#e8f8ff"/><stop offset=".55" stop-color="#62d2ff"/><stop offset="1" stop-color="#0d3a5c"/></radialGradient></defs><ellipse cx="60" cy="60" rx="54" ry="17" fill="none" stroke="rgba(255,255,255,.25)" stroke-width="1.2" transform="rotate(-18 60 60)"/><circle cx="60" cy="60" r="27" fill="url(#og)"/><circle class="moon" cx="108" cy="44" r="4" fill="#fff"/></svg></div>
+      <h1 class="owt">ORBIT</h1><p class="ows">Besiedle Planeten. Führe deine Flotte. Erobere die Galaxie.</p></div>
+      <div class="oact"><button class="obig" id="oGo">Loslegen</button>${offline?'':'<button class="olink" id="oLogin">Ich habe schon ein Konto</button>'}</div>`;
+    $('oGo').onclick=()=>{unlock();sfx.select();onbStep('profile',offline)};
+    const l=$('oLogin');if(l)l.onclick=()=>{unlock();loginSheet()};
+  }
+  if(s==='profile'){
+    o.innerHTML=`<div class="ohead"><span class="lbl">Schritt 1 von 2</span><h2>Wer bist du, Kommandant?</h2><p>Dein Name und Emblem sehen alle Mitspieler.</p></div>
+      <div class="oprev"><div class="avx big" id="oAv"></div><b id="oNm"></b></div>
+      <label class="ofield"><span class="lbl">Spielername</span><input id="oName" maxlength="16" autocomplete="off" placeholder="z. B. Nova"><small id="oHint"></small></label>
+      <div><span class="lbl">Emblem</span><div class="oemb" id="oEmb"></div></div>
+      <div><span class="lbl">Farbe</span><div class="colors" id="oCol"></div></div>
+      <div class="oact"><button class="obig" id="oNext">Weiter</button></div>`;
+    const paint=()=>{avatarStyle($('oAv'),onbColor,'',onbEmb);$('oNm').textContent=onbName||'Dein Name';
+      $('oEmb').innerHTML=EMBLEMS.map((_,i)=>`<button class="${i===onbEmb?'on':''}" data-e="${i}" style="--c:${onbColor}">${emb(i)}</button>`).join('');
+      $('oCol').innerHTML=AVCOL.map(c=>`<button style="background:${c}" data-c="${c}" class="${c===onbColor?'on':''}" aria-label="Farbe"></button>`).join('')};
+    $('oName').value=onbName;paint();
+    $('oEmb').onclick=e=>{const b=e.target.closest('button');if(!b)return;onbEmb=+b.dataset.e;sfx.tap();paint()};
+    $('oCol').onclick=e=>{const b=e.target.closest('button');if(!b)return;onbColor=b.dataset.c;sfx.tap();paint()};
+    $('oName').oninput=()=>{onbName=$('oName').value.trim();$('oNm').textContent=onbName||'Dein Name';checkName()};
+    checkName();
+    $('oNext').onclick=finishProfile;
+  }
+  if(s==='tutorial'){
+    const cards=[['Auswählen','Tippe deinen Planeten an – oder zieh mit einem Finger einen Kreis. Nur Truppen im Kreis leuchten auf.','<circle cx="60" cy="60" r="38" fill="none" stroke="#fff" stroke-width="1.5" stroke-dasharray="5 5"/>'+[...Array(9)].map((_,i)=>`<circle cx="${60+Math.cos(i*.7)*(10+i*2.4)}" cy="${60+Math.sin(i*.7)*(10+i*2.4)}" r="3" fill="#fff"/>`).join('')],
+      ['Erobern','Tippe ein Ziel an. Deine Truppen füllen den Ring – ist er voll, gehört dir der Planet und er produziert.','<circle cx="60" cy="60" r="24" fill="#3a4766"/><circle cx="60" cy="60" r="31" fill="none" stroke="rgba(255,255,255,.15)" stroke-width="3"/><path d="M60 29a31 31 0 1 1-29 20" fill="none" stroke="#62d2ff" stroke-width="3" stroke-linecap="round"/>'],
+      ['Gewinnen','Halte die Hälfte aller Planeten-Punkte für die Haltezeit. Kristall und Sonne zählen doppelt.','<rect x="20" y="56" width="80" height="8" rx="4" fill="rgba(255,255,255,.12)"/><rect x="20" y="56" width="52" height="8" rx="4" fill="#62d2ff"/><rect x="59" y="50" width="2" height="20" fill="#fff"/>']];
+    let i=0;
+    const draw=()=>{const c=cards[i];o.innerHTML=`<div class="ohead"><span class="lbl">Schritt 2 von 2 · So spielst du</span></div>
+      <div class="ocard"><svg viewBox="0 0 120 120">${c[2]}</svg><h2>${c[0]}</h2><p>${c[1]}</p></div>
+      <div class="odots">${cards.map((_,j)=>`<i class="${j===i?'on':''}"></i>`).join('')}</div>
+      <div class="oact">${i<cards.length-1?'<button class="obig" id="oN">Weiter</button><button class="olink" id="oSkip">Überspringen</button>':'<button class="obig" id="oTrain">Erstes Training starten</button><button class="olink" id="oMenu">Zum Hauptmenü</button>'}</div>`;
+      const n=$('oN');if(n)n.onclick=()=>{i++;sfx.tap();draw()};
+      const sk=$('oSkip');if(sk)sk.onclick=endOnb;
+      const tr=$('oTrain');if(tr)tr.onclick=()=>{endOnb();settings.mode='training';settings.bots=Math.min(settings.bots,2);settings.diff=0;saveSet();renderMode();startTraining()};
+      const mn=$('oMenu');if(mn)mn.onclick=endOnb;};
+    draw();
+  }
+}
+function endOnb(){store.set('orbit.onboarded',1);$('onb').classList.remove('on');afterAuth();renderMe()}
+function checkName(){
+  clearTimeout(nameT);const h=$('oHint'),v=onbName;
+  if(v.length<3){nameOk=false;h.textContent='Mindestens 3 Zeichen';h.className='';return}
+  if(!sb){nameOk=true;h.textContent='';return}
+  h.textContent='Prüfe …';h.className='';
+  nameT=setTimeout(async()=>{const {data}=await sb.from('players').select('id').ilike('username',v).limit(1);
+    const taken=(data||[]).some(p=>!me||p.id!==me.id);nameOk=!taken;h.textContent=taken?'Der Name ist schon vergeben':'✓ Name ist frei';h.className=taken?'bad':'ok'},300);
+}
+async function finishProfile(){
+  if(!nameOk||onbName.length<3){sfx.lost();$('oName').focus();return}
+  const b=$('oNext');b.disabled=true;b.textContent='Einen Moment …';
+  try{
+    if(sb){
+      if(!me)await registerGuest(onbName);
+      if(me.username!==onbName)me=await rpc('update_profile',{p_name:onbName,p_color:null});
+      me=await rpc('set_avatar',{p_color:onbColor,p_emblem:onbEmb});
+    }
+    sfx.select();onbStep('tutorial');
+  }catch(e){notify(errMsg(e));b.disabled=false;b.textContent='Weiter'}
+}
+function loginSheet(){
+  openSheet(`<h2>Anmelden</h2><p class="lead">Mit Spielername und Passwort deines gesicherten Kontos.</p><input class="field" id="lgN" placeholder="Spielername" autocomplete="username"><input class="field" id="lgP" type="password" placeholder="Passwort" autocomplete="current-password"><button class="big" id="lgB">Anmelden</button>`,b=>{
+    b.querySelector('#lgB').onclick=async()=>{if(!sb)return;const r=await sb.rpc('login',{p_name:b.querySelector('#lgN').value,p_password:b.querySelector('#lgP').value});if(r.error){sfx.lost();return notify(errMsg(r.error))}store.set('orbit.auth',{id:r.data.id,token:r.data.token});store.set('orbit.onboarded',1);location.reload()};
+  });
+}
+
+/* ---------- Spielerprofil ---------- */
+async function openPlayer(id){
+  if(!sb||!id)return;
+  const {data:p}=await sb.from('players').select('id,username,avatar_color,emblem,trophies,best_trophies,level,xp,wins,losses,games,clan_id').eq('id',id).maybeSingle();
+  if(!p)return;
+  let clan=null;if(p.clan_id){const r=await sb.from('clans').select('name,tag').eq('id',p.clan_id).maybeSingle();clan=r.data}
+  const L=league(p.trophies),f=friends.find(x=>x.id===p.id),self=p.id===me.id,online=onlineSet.has(p.id);
+  const wr=p.games?Math.round(p.wins/p.games*100):0;
+  let act='';
+  if(!self){
+    if(!f)act=`<button class="big" id="ppAdd">Als Freund hinzufügen</button>`;
+    else if(f.status==='pending'&&f.incoming)act=`<button class="big" id="ppAcc">Anfrage annehmen</button>`;
+    else if(f.status==='pending')act=`<button class="big sec" disabled>Anfrage gesendet</button>`;
+    else act=(online?`<button class="big" id="ppInv">Ins Spiel einladen</button>`:'')+`<button class="big sec" id="ppDel">Freund entfernen</button>`;
+  }
+  sfx.tap();
+  openSheet(`<div class="pp"><div class="avx big" style="--c:${avStyle(p.avatar_color)}">${emb(p.emblem)}</div>
+    <h2>${esc(p.username)}</h2><p class="lead">${online?'<span class="dot"></span>Online · ':''}Level ${p.level}${clan?` · ${esc(clan.name)} [${esc(clan.tag)}]`:''}</p>
+    <div class="ppl"><span style="color:${L[2]}">${L[1]}-Liga</span><b>${TROPHY}${p.trophies}</b></div></div>
+    <div class="sg"><div><b>${p.wins}</b><span>Siege</span></div><div><b>${wr}%</b><span>Siegquote</span></div><div><b>${p.best_trophies}</b><span>Rekord</span></div></div>${act}`,b=>{
+    const g=(s,fn)=>{const x=b.querySelector(s);if(x)x.onclick=fn};
+    g('#ppAdd',async()=>{try{await rpc('friend_request',{p_name:p.username});sendInbox(p.id,'friend',{from:me.username});notify('Anfrage gesendet ✓');closeSheet();loadFriends()}catch(e){notify(errMsg(e))}});
+    g('#ppAcc',async()=>{try{await rpc('friend_respond',{p_other:p.id,p_accept:true});notify('Ihr seid jetzt Freunde ✓');closeSheet();renderSocial()}catch(e){notify(errMsg(e))}});
+    g('#ppInv',()=>{closeSheet();inviteFriend(p.id)});
+    g('#ppDel',async()=>{try{await rpc('friend_respond',{p_other:p.id,p_accept:false});notify('Entfernt');closeSheet();renderSocial()}catch(e){notify(errMsg(e))}});
+  });
+}
+document.addEventListener('click',e=>{
+  if(e.target.closest('button,input,select,a'))return;
+  const r=e.target.closest('.row,.slot');if(!r)return;
+  const a=r.querySelector('[data-pid]')||(r.dataset.pid?r:null);if(a)openPlayer(a.dataset.pid);
+});
+
+/* ---------- Freundessuche & Zuletzt gespielt ---------- */
+let sugT=null;
+$('friendName').addEventListener('input',()=>{
+  clearTimeout(sugT);const q=$('friendName').value.trim(),box=$('sugList');
+  if(q.length<2||!sb){box.innerHTML='';return}
+  sugT=setTimeout(async()=>{
+    const {data}=await sb.from('players').select('id,username,avatar_color,emblem,trophies,level').ilike('username',q.replace(/[%_]/g,'')+'%').neq('id',me.id).order('trophies',{ascending:false}).limit(6);
+    box.innerHTML=(data||[]).map(p=>`<div class="row"><div class="av" data-pid="${p.id}" style="--c:${avStyle(p.avatar_color)}">${emb(p.emblem)}</div><div class="nm"><b>${esc(p.username)}</b><small>Level ${p.level} · ${league(p.trophies)[1]}</small></div>${friends.some(f=>f.id===p.id)?'<span class="tagx">Freund</span>':`<button class="pill" data-addn="${esc(p.username)}">Hinzufügen</button>`}</div>`).join('')||'<div class="empty">Kein Spieler mit diesem Namen.</div>';
+  },250);
+});
+document.addEventListener('click',async e=>{const b=e.target.closest('[data-addn]');if(!b)return;
+  try{const st=await rpc('friend_request',{p_name:b.dataset.addn});notify(st==='accepted'?'Ihr seid jetzt Freunde ✓':'Anfrage gesendet ✓');b.outerHTML='<span class="tagx">Gesendet</span>';
+    const {data}=await sb.from('players').select('id').ilike('username',b.dataset.addn).maybeSingle();if(data&&st==='pending')sendInbox(data.id,'friend',{from:me.username});loadFriends()}catch(err){notify(errMsg(err))}});
+function rememberPlayers(players){
+  const rec=store.get('orbit.recent',[]).filter(r=>r&&r.id);
+  for(const p of players)if(p.uid&&p.uid!==me.id){const i=rec.findIndex(r=>r.id===p.uid);if(i>=0)rec.splice(i,1);rec.unshift({id:p.uid,n:p.name,t:Date.now()})}
+  store.set('orbit.recent',rec.slice(0,12));
+}
+async function renderRecent(){
+  const rec=store.get('orbit.recent',[]),box=$('recentList');if(!rec.length||!sb){box.innerHTML='';return}
+  const {data}=await sb.from('players').select('id,username,avatar_color,emblem,trophies,level').in('id',rec.map(r=>r.id));
+  const ps=rec.map(r=>(data||[]).find(p=>p.id===r.id)).filter(Boolean);
+  box.innerHTML=ps.length?`<div class="sub">Zuletzt gespielt</div><div class="list">${ps.map(p=>`<div class="row"><div class="av" data-pid="${p.id}" style="--c:${avStyle(p.avatar_color)}">${emb(p.emblem)}</div><div class="nm"><b>${esc(p.username)}</b><small>Level ${p.level}</small></div>${friends.some(f=>f.id===p.id)?'<span class="tagx">Freund</span>':`<button class="pill ghost" data-addn="${esc(p.username)}">Hinzufügen</button>`}</div>`).join('')}</div>`:'';
+}
+
+/* ---------- Sound ---------- */
+setSound(prefs.sound!==false);
+$('optSnd').checked=prefs.sound!==false;
+$('optSnd').onchange=e=>{prefs.sound=e.target.checked;setSound(prefs.sound);store.set('orbit.prefs',prefs);if(prefs.sound){unlock();sfx.select()}};
+document.addEventListener('pointerdown',()=>unlock(),{once:true});
+document.addEventListener('click',e=>{if(e.target.closest('button')&&!e.target.closest('#cv'))sfx.tap()},true);
+
 /* ---------- Engine starten ---------- */
 E.init($('cv'),{
   onHud,onEnd,
   onCmd:c=>{if(net)net.ch.send({type:'broadcast',event:'cmd',payload:{uid:me.id,c}})},
   onSnap:s=>{if(net&&net.isHost)net.ch.send({type:'broadcast',event:'snap',payload:s})},
   onHint:k=>{if(k==='tapPlanet'&&!store.get('orbit.tut'))hint('Jetzt ein Ziel antippen – z. B. einen grauen Planeten',4000);else if(k===null){if(!store.get('orbit.tut')){store.set('orbit.tut',1);hint('Stark! Ring voll = Planet erobert.',3000)}}},
+  onSfx:k=>{if(sfx[k])sfx[k]()},
   onDemoEnd:()=>{if($('menu').classList.contains('on')||$('lobby').classList.contains('on'))demo()}
 });
 renderMode();renderMapCard();goTab('kampf');demo();
@@ -588,11 +754,14 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(
   try{
     const mod=await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm');
     sb=mod.createClient(SB_URL,SB_KEY,{auth:{persistSession:false},realtime:{params:{eventsPerSecond:40}}});
-    await ensureAuth();renderMe();startPresence();loadFriends();
-    setInterval(()=>{rpc('touch').catch(()=>{})},60000);
-    const code=new URLSearchParams(location.search).get('r');
-    if(code)enterRoom(code);
+    const ok=await ensureAuth();
+    bootDone();
+    if(ok&&store.get('orbit.onboarded'))afterAuth();
+    else showOnboarding();
   }catch(e){
-    console.error(e);notify('Offline – Training geht trotzdem. Online-Funktionen sind gerade nicht erreichbar.',null,null,6000);
+    console.error(e);bootDone();
+    if(!store.get('orbit.onboarded'))showOnboarding(true);
+    notify('Offline – Training geht trotzdem. Online-Funktionen sind gerade nicht erreichbar.',null,null,6000);
   }
 })();
+setTimeout(bootDone,6000);

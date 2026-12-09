@@ -17,6 +17,8 @@
 </head>
 <body>
 <div class="app" id="app">
+  <div class="boot" id="boot"><div class="bmark"><svg viewBox="0 0 120 120"><defs><radialGradient id="bg1" cx=".32" cy=".3"><stop offset="0" stop-color="#e8f8ff"/><stop offset=".55" stop-color="#62d2ff"/><stop offset="1" stop-color="#0d3a5c"/></radialGradient></defs><ellipse cx="60" cy="60" rx="54" ry="17" fill="none" stroke="rgba(255,255,255,.25)" stroke-width="1.2" transform="rotate(-18 60 60)"/><circle cx="60" cy="60" r="27" fill="url(#bg1)"/><circle class="moon" cx="108" cy="44" r="4" fill="#fff"/></svg></div><b>ORBIT</b><span class="bbar"><i></i></span></div>
+  <div class="onb" id="onb"><div class="onbw" id="onbBody"></div></div>
   <canvas id="cv" aria-label="Sternenkarte"></canvas>
 
   <!-- ===== Spiel-HUD ===== -->
@@ -80,8 +82,10 @@
         <div class="seg2 glass" id="socSeg"><button class="on" data-v="friends">Freunde</button><button data-v="clan">Clan</button></div>
         <div id="sFriends">
           <form class="addrow glass" id="addFriend"><input id="friendName" placeholder="Spielername" maxlength="16" autocomplete="off"><button class="pill">Hinzufügen</button></form>
+          <div class="list" id="sugList"></div>
           <div id="reqList"></div>
           <div class="list" id="friendList"></div>
+          <div id="recentList"></div>
         </div>
         <div id="sClan" hidden></div>
       </section>
@@ -107,6 +111,7 @@
         <div class="card glass" id="acctCard"></div>
         <div class="card glass">
           <h3>Einstellungen</h3>
+          <label class="tog"><span>Sound</span><input type="checkbox" id="optSnd"><i></i></label>
           <label class="tog"><span>Vibration</span><input type="checkbox" id="optVib"><i></i></label>
           <label class="tog"><span>Effekte (Spuren, Wellen)</span><input type="checkbox" id="optFx"><i></i></label>
         </div>

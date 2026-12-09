@@ -124,7 +124,8 @@ function spawn(p,o){
 
 /* ---------- Simulation ---------- */
 function fx(x,y,r,col,d){if(G.fx.length<120)G.fx.push({x,y,r,col,t:0,d})}
-function captured(p,o){fx(p.x,p.y,p.r,PCOL[o],.8);if(o===G.me&&!G.demo){G.st.cap++;vib(12)}}
+function captured(p,o){fx(p.x,p.y,p.r,PCOL[o],.8);if(o===G.me&&!G.demo){G.st.cap++;vib(12);H.onSfx&&H.onSfx('capture')}}
+function lostPlanet(p,prev){if(prev===G.me&&!G.demo){vib(20);H.onSfx&&H.onSfx('lost')}}
 function joinOrbit(t,p){t.st=0;t.p=p.id;t.a=Math.atan2(t.y-p.y,t.x-p.x);t.or=p.r+7+Math.random()*13;t.w=(.5+Math.random()*.4)*(40/(p.r+15))}
 function kill(t){t.dead=true;G.tmap.delete(t.id);if(t.o===G.me&&!G.demo)G.st.lost++}
 function arrive(t,p){
@@ -140,7 +141,7 @@ function arrive(t,p){
     if(hp<=0)break;if(d.dead||d.st!==0||!ally(d.o,p.owner))continue;
     d.hp-=T.dmg;hp-=TYPE[d.k].dmg;if(d.hp<=0)kill(d);
   }
-  if(hp>0){p.fill-=T.dmg;if(p.fill<=0){fx(p.x,p.y,p.r,'#ffffff',.5);p.owner=-1;p.claimer=-1;p.fill=0}}
+  if(hp>0){p.fill-=T.dmg;if(p.fill<=0){fx(p.x,p.y,p.r,'#ffffff',.5);lostPlanet(p,p.owner);p.owner=-1;p.claimer=-1;p.fill=0}}
   kill(t);
 }
 function send(list,target,pt){
@@ -282,7 +283,7 @@ export function applySnap(s){
   if(Array.isArray(s.P))G.planets.forEach((p,i)=>{
     const o=s.P[i*3],c=s.P[i*3+1],f=s.P[i*3+2];
     if(!Number.isInteger(o))return;
-    if(o!==p.owner){if(o>=0)captured(p,o);else fx(p.x,p.y,p.r,'#ffffff',.5)}
+    if(o!==p.owner){if(o>=0)captured(p,o);else{fx(p.x,p.y,p.r,'#ffffff',.5);lostPlanet(p,p.owner)}}
     p.owner=o;p.claimer=c;p.fill=f/10;
   });
   if(Array.isArray(s.h)){G.holdBy=s.h[0];G.holdT=s.h[1]}
@@ -492,8 +493,8 @@ const planetAt=w=>planetAtXY(w.x,w.y);
 const mine=t=>!t.dead&&t.o===G.me;
 export function clearSel(){if(G)for(const t of G.troops)t.sel=false;hud()}
 export function selectAll(){if(!live())return;for(const t of G.troops)if(mine(t))t.sel=true;vib(5);hud()}
-function selectPlanet(p){clearSel();for(const t of G.troops)if(mine(t)&&t.st===0&&t.p===p.id)t.sel=true;vib(5)}
-function lassoSelect(L){clearSel();for(const t of G.troops)if(mine(t)&&Math.hypot(t.x-L.x,t.y-L.y)<=L.r)t.sel=true;if(G.troops.some(t=>t.sel))vib(8)}
+function selectPlanet(p){clearSel();for(const t of G.troops)if(mine(t)&&t.st===0&&t.p===p.id)t.sel=true;vib(5);H.onSfx&&H.onSfx('select')}
+function lassoSelect(L){clearSel();for(const t of G.troops)if(mine(t)&&Math.hypot(t.x-L.x,t.y-L.y)<=L.r)t.sel=true;if(G.troops.some(t=>t.sel)){vib(8);H.onSfx&&H.onSfx('select')}}
 function issue(list,target,pt){
   const ids=list.filter(t=>!t.dead).map(t=>t.id);if(!ids.length)return;
   for(const t of list)t.sel=false;
@@ -501,7 +502,7 @@ function issue(list,target,pt){
   if(G.role==='client')H.onCmd(c);else command(G.me,c);
   G.st.sent+=ids.length;
   if(target)fx(target.x,target.y,target.r,'#ffffff',.45);else fx(pt.x,pt.y,6,'#ffffff',.4);
-  vib(6);H.onHint(null);
+  vib(6);H.onSfx&&H.onSfx('send');H.onHint(null);
 }
 const live=()=>G&&!G.demo&&!G.over&&!G.paused&&G.me>=0;
 const ZMIN=.75,ZMAX=5;
