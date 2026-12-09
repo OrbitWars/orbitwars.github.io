@@ -1,7 +1,8 @@
 // Orbit – App: Menü, Konten, Online-Lobbys, Freunde, Clans, Rangliste
 import * as E from './engine.js';
 import {sfx,setSound,unlock} from './sfx.js';
-import {emb,avStyle,EMBLEMS} from './emblems.js';
+import {emb,avStyle,EMBLEMS,BASE_EMBLEMS,emblemUnlocked} from './emblems.js';
+import {level as arcLevel,CHAPTERS,INTRO,daily,dayKey} from './arcade.js';
 
 const SB_URL='https://vvclndyoemrmyfbjzoez.supabase.co';
 const SB_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZ2Y2xuZHlvZW1ybXlmYmp6b2V6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY3NTk3NjEsImV4cCI6MjExMjMzNTc2MX0.2WbcyevyMOeb4ml24yn3opFPauR2vSnz44NcnAWsl60';
@@ -65,7 +66,7 @@ async function registerGuest(name){
 let started=false;
 function afterAuth(){
   if(started||!me)return;started=true;
-  renderMe();startPresence();loadFriends();
+  renderMe();startPresence();loadFriends();arcSync();
   setInterval(()=>{rpc('touch').catch(()=>{})},60000);
   const code=new URLSearchParams(location.search).get('r');
   if(code)enterRoom(code);
@@ -97,22 +98,22 @@ $('optVib').checked=prefs.vib;$('optFx').checked=prefs.fx;
 $('optVib').onchange=e=>{prefs.vib=E.opts.vib=e.target.checked;store.set('orbit.prefs',prefs)};
 $('optFx').onchange=e=>{prefs.fx=E.opts.fx=e.target.checked;store.set('orbit.prefs',prefs)};
 $('avB').onclick=()=>goTab('profil');
-$('bigAv').onclick=()=>{if(!me)return;openSheet(`<h2>Emblem wählen</h2><p class="lead">Wird überall neben deinem Namen angezeigt.</p><div class="oemb" id="pEmb">${EMBLEMS.map((_,i)=>`<button class="${i===(me.emblem|0)?'on':''}" data-e="${i}" style="--c:${avStyle(me.avatar_color)}">${emb(i)}</button>`).join('')}</div><button class="big" id="pOk">Fertig</button>`,b=>{
-  b.querySelector('#pEmb').onclick=async e=>{const x=e.target.closest('button');if(!x)return;try{me=await rpc('set_avatar',{p_color:null,p_emblem:+x.dataset.e});renderMe();trackOnline();b.querySelectorAll('#pEmb button').forEach(y=>y.classList.toggle('on',y===x))}catch(err){notify(errMsg(err))}};
+$('bigAv').onclick=()=>{if(!me)return;openSheet(`<h2>Emblem wählen</h2><p class="lead">Wird überall neben deinem Namen angezeigt.</p><div class="oemb" id="pEmb">${EMBLEMS.map((_,i)=>{const lk=!emblemUnlocked(i,arcLvl());return `<button class="${i===(me.emblem|0)?'on':''}${lk?' lk':''}" data-e="${i}" style="--c:${avStyle(me.avatar_color)}">${emb(i)}${lk?`<small>K${i-BASE_EMBLEMS+1}</small>`:''}</button>`}).join('')}</div><p class="lead" style="margin-top:12px">Weitere Embleme schaltest du im Arcade-Modus frei – eins pro Kapitel.</p><button class="big" id="pOk">Fertig</button>`,b=>{
+  b.querySelector('#pEmb').onclick=async e=>{const x=e.target.closest('button');if(!x)return;if(x.classList.contains('lk')){notify('Schließe Kapitel '+(+x.dataset.e-BASE_EMBLEMS+1)+' im Arcade-Modus ab, um dieses Emblem freizuschalten.',null,null,3500);return}try{me=await rpc('set_avatar',{p_color:null,p_emblem:+x.dataset.e});renderMe();trackOnline();b.querySelectorAll('#pEmb button').forEach(y=>y.classList.toggle('on',y===x))}catch(err){notify(errMsg(err))}};
   b.querySelector('#pOk').onclick=closeSheet;})};
 
 /* ---------- Tabs ---------- */
-const TABS=['karten','sozial','kampf','rang','profil'];let tab='kampf';
+const TABS=['karten','arcade','sozial','kampf','rang','profil'];let tab='kampf';
 function goTab(t){
   tab=t;const i=TABS.indexOf(t);
   TABS.forEach((n,j)=>{const p=$('pg-'+n);p.classList.toggle('off-l',j<i);p.classList.toggle('off-r',j>i)});
   document.querySelectorAll('.tabbar button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
-  if(t==='karten')renderMaps();if(t==='sozial')renderSocial();if(t==='rang')renderRank();if(t==='profil')refreshMe();
+  if(t==='karten')renderMaps();if(t==='arcade')renderArcade();if(t==='sozial')renderSocial();if(t==='rang')renderRank();if(t==='profil')refreshMe();
 }
 $('tabbar').onclick=e=>{const b=e.target.closest('button');if(b)goTab(b.dataset.t)};
 {let sx=0,sy=0,st=0;const pg=$('pages');
  pg.addEventListener('touchstart',e=>{const t=e.touches[0];sx=t.clientX;sy=t.clientY;st=Date.now()},{passive:true});
- pg.addEventListener('touchend',e=>{const t=e.changedTouches[0],dx=t.clientX-sx,dy=t.clientY-sy;if(Date.now()-st<500&&Math.abs(dx)>70&&Math.abs(dx)>Math.abs(dy)*1.6){const i=TABS.indexOf(tab)+(dx<0?1:-1);if(i>=0&&i<TABS.length)goTab(TABS[i])}},{passive:true});}
+ pg.addEventListener('touchend',e=>{const t=e.changedTouches[0],dx=t.clientX-sx,dy=t.clientY-sy;if(Date.now()-st<500&&Math.abs(dx)>70&&Math.abs(dx)>Math.abs(dy)*1.6){const i=TABS.indexOf(tab)+(dx<0?1:-1);if(i>=1&&i<TABS.length)goTab(TABS[i])}},{passive:true});}
 
 /* ---------- Kampf-Seite ---------- */
 const MODEINFO={
@@ -132,6 +133,7 @@ function renderMapCard(){
   requestAnimationFrame(()=>E.drawPreview($('mapPrev'),mi,settings.bots+1,settings.planets));
 }
 $('mapCard').onclick=()=>goTab('karten');
+$('kBack').onclick=()=>goTab('kampf');
 $('fightB').onclick=()=>{
   const m=settings.mode;
   if(m==='training')return startTraining();
@@ -175,7 +177,7 @@ $('kartSeg').onclick=e=>{const b=e.target.closest('button');if(!b)return;$('kart
 (function planetCards(){
   const mx={dmg:2,hp:2,spd:1.2,prod:1.75};
   $('pgrid').innerHTML=Object.keys(E.TYPE).map(k=>{const T=E.TYPE[k];const bar=(l,v,m)=>`<div>${l}<span><i style="width:${Math.round(v/m*100)}%;background:${T.c1}"></i></span></div>`;
-    return `<div class="pc glass"><div class="hd"><canvas data-k="${k}" width="104" height="104"></canvas><div><h3>${T.n}</h3><small>${T.pts>1?'zählt doppelt':'1 Punkt'}</small></div></div><p>${T.d}</p><div class="bars">${bar('Angriff',T.dmg,mx.dmg)}${bar('Abwehr',T.hp,mx.hp)}${bar('Tempo',T.spd,mx.spd)}${bar('Produktion',T.prod,mx.prod)}</div></div>`}).join('');
+    return `<div class="pc glass"><div class="hd"><canvas data-k="${k}" width="104" height="104"></canvas><div><h3>${T.n}</h3><small>${T.special?'Arcade · nicht eroberbar':T.pts>1?'zählt doppelt':(k==='fort'?'Arcade · 1 Punkt':'1 Punkt')}</small></div></div><p>${T.d}</p>${T.special?'':`<div class="bars">${bar('Angriff',T.dmg,mx.dmg)}${bar('Abwehr',T.hp,mx.hp)}${bar('Tempo',T.spd,mx.spd)}${bar('Produktion',T.prod,mx.prod)}</div>`}</div>`}).join('');
   for(const c of document.querySelectorAll('.pc canvas')){const x=c.getContext('2d');x.setTransform(2,0,0,2,0,0);E.drawBody(x,{type:c.dataset.k,x:26,y:26,r:19})}
   $('sizesB').innerHTML=['s','m','l','x'].map(k=>`<tr><td>${E.SIZE[k].n}</td><td>${E.SIZE[k].cap}</td><td>${E.SIZE[k].prod.toFixed(2).replace('.',',')} /s</td></tr>`).join('');
 })();
@@ -309,7 +311,8 @@ function onHud(h){
   const ch=$('chips');ch.textContent='';
   const g=document.createElement('span');g.innerHTML=`Ziel <b>${h.target}</b>`;ch.append(g);
   for(const tm of [...h.teams].sort((a,b)=>b.pts-a.pts)){const s=document.createElement('span');if(!tm.alive)s.style.opacity='.35';const i=document.createElement('i');i.style.background=tm.col;const b=document.createElement('b');b.textContent=tm.pts;s.append(i,b);if(tm.mine)s.style.color='#fff';ch.append(s)}
-  const m=Math.floor(h.t/60),s=Math.floor(h.t%60);$('clock').textContent=m+':'+String(s).padStart(2,'0');
+  const tt=h.limit?Math.max(0,h.limit-h.t):h.t,m=Math.floor(tt/60),s=Math.floor(tt%60);$('clock').textContent=(h.limit?'⏱ ':'')+m+':'+String(s).padStart(2,'0');$('clock').classList.toggle('warn',!!h.limit&&tt<30);
+  renderAbil(h);
   const ho=$('hold');
   if(h.holdBy>=0&&h.hold>0){
     const left=Math.max(0,h.hold-h.holdT);
@@ -328,24 +331,25 @@ $('emopick').innerHTML=EMOTES.map(e=>`<button>${e}</button>`).join('');
 $('emoB').onclick=()=>$('emopick').classList.toggle('on');
 $('emopick').onclick=e=>{const b=e.target.closest('button');if(!b)return;$('emopick').classList.remove('on');sendEmote(b.textContent)};
 $('pauseB').onclick=()=>{
-  if(gameKind==='training'){E.setPaused(true);openSheet(`<h2>Pause</h2><p class="lead">Die Galaxie wartet auf dich.</p><button class="big" id="pRes">Weiterspielen</button><button class="big sec" id="pRe">Neu starten</button><button class="big sec" id="pQuit">Hauptmenü</button>`,b=>{
+  if(gameKind==='training'||gameKind==='arcade'){E.setPaused(true);openSheet(`<h2>Pause</h2><p class="lead">Die Galaxie wartet auf dich.</p><button class="big" id="pRes">Weiterspielen</button><button class="big sec" id="pRe">Neu starten</button><button class="big sec" id="pQuit">Hauptmenü</button>`,b=>{
     b.querySelector('#pRes').onclick=()=>{closeSheet();E.setPaused(false)};
-    b.querySelector('#pRe').onclick=()=>{closeSheet();startTraining()};
-    b.querySelector('#pQuit').onclick=()=>{closeSheet();showMenu()};
+    b.querySelector('#pRe').onclick=()=>{closeSheet();gameKind==='arcade'?startArcade(curArc):startTraining()};
+    b.querySelector('#pQuit').onclick=()=>{closeSheet();const a=gameKind==='arcade';showMenu();if(a)goTab('arcade')};
   })}
   else openSheet(`<h2>Online-Spiel</h2><p class="lead">Online läuft das Spiel weiter. Wenn du gehst, übernimmt ein Bot deinen Platz.</p><button class="big" id="pRes">Weiterspielen</button><button class="big sec" id="pQuit">Spiel verlassen</button>`,b=>{
     b.querySelector('#pRes').onclick=closeSheet;
     b.querySelector('#pQuit').onclick=()=>{closeSheet();leaveRoom();showMenu()};
   });
 };
-$('scrim').addEventListener('click',()=>{if(gameKind==='training'&&E.state()&&!E.state().over)E.setPaused(false)});
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&gameKind==='training'&&E.state()&&!E.state().over){$('pauseB').click()}});
+$('scrim').addEventListener('click',()=>{if((gameKind==='training'||gameKind==='arcade')&&E.state()&&!E.state().over)E.setPaused(false)});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&(gameKind==='training'||gameKind==='arcade')&&E.state()&&!E.state().over){$('pauseB').click()}});
 addEventListener('keydown',e=>{
   const G=E.state();if(!G||G.demo||e.target.tagName==='INPUT')return;
   if(e.key==='Escape')E.clearSel();else if(e.key==='a'||e.key==='A')E.selectAll();else if(e.key===' '){e.preventDefault();$('pauseB').click()}else if(e.key==='0')E.zoomFit();
 });
 
 async function onEnd(r){
+  if(gameKind==='arcade')return arcEnd(r);
   const G=E.state();
   let delta=null;const before=me?{xp:me.xp,level:me.level}:null;
   if(me&&G&&!G.demo&&G.me>=0){
@@ -379,6 +383,139 @@ async function onEnd(r){
     win?sfx.win():sfx.lose();
   },700);
 }
+
+/* ---------- Arcade ---------- */
+const arc=Object.assign({lvl:0,daily:null,streak:0,seen:{}},store.get('orbit.arc',{}));
+const saveArc=()=>store.set('orbit.arc',arc);
+function arcLvl(){return Math.max(arc.lvl|0,me?me.arcade_level|0:0)}
+let arcChap=null,curArc=null;
+const DIFFN=['Leicht','Normal','Schwer'];
+const LOCK='<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4.5" y="9" width="11" height="8" rx="2"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9"/></svg>';
+const CHECK='<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 10.5 3.2 3.2L15 7"/></svg>';
+const CROWN='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 18 2 7l5.5 4.5L12 4l4.5 7.5L22 7l-1 11z"/><rect x="3" y="19.5" width="18" height="2" rx="1"/></svg>';
+const ABI={boost:['Boost','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M5 10l7-7 7 7"/><path d="M5 16l7-7 7 7" opacity=".5"/></svg>'],
+  shield:['Schild','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2.8 19.5 6v5.6c0 4.6-3.2 8.3-7.5 9.6-4.3-1.3-7.5-5-7.5-9.6V6z"/></svg>'],
+  rocket:['Rakete','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5c3.2 2.4 4.5 6 4 10.5l-2 3h-4l-2-3C7.5 8.5 8.8 4.9 12 2.5z"/><circle cx="12" cy="9" r="1.6"/><path d="M10 19.5h4M11 22h2"/></svg>']};
+function streakNow(){
+  const today=dayKey(),yest=dayKey(new Date(Date.now()-864e5));
+  const last=me&&me.daily_last?String(me.daily_last).slice(0,10):arc.daily,n=me&&me.daily_last?me.daily_streak|0:arc.streak|0;
+  return {done:last===today,n:last===today||last===yest?n:0};
+}
+function renderArcBadge(){$('arcBadge').hidden=streakNow().done}
+function renderArcade(){
+  const L=arcLvl();
+  $('aLvl').textContent=Math.min(100,L+1);
+  if(arcChap==null)arcChap=Math.min(9,Math.floor(L/10));
+  const st=streakNow(),D=daily();
+  $('dailyCard').classList.toggle('done',st.done);
+  $('dailyCard').innerHTML=`<span class="dic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3.5" y="5" width="17" height="15.5" rx="3.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>${st.done?'<path d="m9 15 2 2 4-4" stroke-width="2.2"/>':''}</svg></span><span class="dtx"><small>Tägliche Herausforderung</small><b>${esc(D.goal)}</b><em>${st.done?'Geschafft – morgen wartet eine neue':'+50 XP · Schwer · '+(D.bots.length)+' Gegner'}</em></span><span class="dstk"><b>${st.n}</b><small>Serie</small></span>`;
+  $('chaps').innerHTML=CHAPTERS.map((C,c)=>{const lk=L<c*10,dn=L>=(c+1)*10;return `<button class="${c===arcChap?'on':''}${lk?' lk':''}${dn?' dn':''}" data-c="${c}" style="--cc:${C.col}">${lk?LOCK:dn?CHECK:c+1}</button>`}).join('');
+  const C=CHAPTERS[arcChap],c=arcChap,done=Math.max(0,Math.min(10,L-c*10)),locked=L<c*10,eu=L>=(c+1)*10;
+  $('cBan').style.setProperty('--cc',C.col);
+  $('cBan').innerHTML=`<div class="cbt"><small>Kapitel ${c+1}</small><h3>${esc(C.n)}</h3><p>${esc(C.d)}</p><div class="cbp"><i style="width:${done*10}%"></i></div><span class="cbn">${locked?'Gesperrt – schließe Kapitel '+c+' ab':done+' / 10 Level'}</span></div><div class="crw${eu?' on':''}"><div class="av avx" style="--c:${eu?C.col:'#3a4152'}">${emb(BASE_EMBLEMS+c)}</div><small>${eu?'Freigeschaltet':'Belohnung'}</small></div>`;
+  // Level-Pfad: unten Level 1, oben der Boss
+  const P=$('aPath'),W=P.clientWidth||Math.min(488,innerWidth-32),step=96,Hh=step*10+40;
+  const pos=[];for(let i=0;i<10;i++){const y=50+i*step,x=W/2+Math.sin(i*1.05+.4)*W*.27;pos.push([x,y])}
+  let d='';pos.forEach(([x,y],i)=>{if(!i){d+=`M${x} ${y}`;return}const [px,py]=pos[i-1],my=(py+y)/2;d+=` C${px} ${my},${x} ${my},${x} ${y}`});
+  let dd='';const k=Math.min(done,9);pos.slice(0,k+1).forEach(([x,y],i)=>{if(!i){dd+=`M${x} ${y}`;return}const [px,py]=pos[i-1],my=(py+y)/2;dd+=` C${px} ${my},${x} ${my},${x} ${y}`});
+  P.style.height=Hh+'px';P.style.setProperty('--cc',C.col);
+  P.innerHTML=`<svg width="${W}" height="${Hh}" viewBox="0 0 ${W} ${Hh}"><path d="${d}" class="pl0"/>${done>0?`<path d="${dd}" class="pl1"/>`:''}</svg>`+pos.map(([x,y],i)=>{
+    const n=c*10+i+1,st=n<=L?'dn':n===L+1?'cur':'lk',boss=i===9;
+    return `<button class="nd ${st}${boss?' boss':''}" data-n="${n}" style="left:${x}px;top:${y}px">${boss?`<span class="bi">${CROWN}</span>`:''}<span class="nn">${st==='lk'?LOCK:st==='dn'&&!boss?CHECK:n}</span>${st==='cur'?'<em>Spielen</em>':''}</button>`}).join('');
+  if(!locked&&done<10){const cur=P.querySelector('.nd.cur');if(cur&&tab==='arcade')requestAnimationFrame(()=>{const pg=$('pg-arcade'),t=cur.offsetTop+P.offsetTop-pg.clientHeight*.6;if(pg.scrollTop===0&&t>0)pg.scrollTo({top:t,behavior:'smooth'})})}
+  renderArcBadge();
+}
+$('chaps').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.classList.contains('lk')){notify('Schließe zuerst Kapitel '+(+b.dataset.c)+' ab.',null,null,2200);return}arcChap=+b.dataset.c;renderArcade();$('pg-arcade').scrollTop=0};
+$('aPath').onclick=e=>{const b=e.target.closest('.nd');if(!b)return;if(b.classList.contains('lk')){notify('Schaffe erst Level '+(+b.dataset.n-1)+'.',null,null,2000);return}openLevel(arcLevel(+b.dataset.n))};
+$('dailyCard').onclick=()=>openLevel(daily());
+function ruleChips(d){
+  const a=d.arc,ch=[];
+  ch.push(['Gegner',d.bots.length]);ch.push(['Planeten',d.planets]);ch.push(['Stufe',DIFFN[d.diff]]);
+  if(a.fog)ch.push(['Nebel','an']);if(a.holes)ch.push(['Schwarze Löcher',a.holes]);if(a.forts)ch.push(['Festungen',a.forts]);if(a.worms)ch.push(['Wurmlöcher',a.worms*2]);
+  if(a.meteors)ch.push(['Meteoriten','alle '+a.meteors+' s']);if(a.limit)ch.push(['Zeitlimit',Math.floor(a.limit/60)+':'+String(a.limit%60).padStart(2,'0')]);
+  return ch.map(([k,v])=>`<div><b>${esc(v)}</b><span>${esc(k)}</span></div>`).join('');
+}
+function openLevel(d){
+  const C=d.chapter,B=d.bots.find(b=>b.boss);
+  const title=d.daily?'Tägliche Herausforderung':B&&!d.daily?esc(B.name):'Level '+d.n;
+  const sub=d.daily?new Date().toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long'}):'Kapitel '+(d.c+1)+' · '+esc(C.n)+(B?' · Boss':'');
+  const intro=d.intro.map(k=>INTRO[k]?`<div class="lvnew"><span>Neu</span><b>${esc(INTRO[k][0])}</b><p>${esc(INTRO[k][1])}</p></div>`:'').join('');
+  const ab=d.arc.abil.length?`<div class="lvab">${d.arc.abil.map(k=>`<span>${ABI[k][1]}${ABI[k][0]}</span>`).join('')}</div>`:'';
+  openSheet(`<div class="lvh" style="--cc:${C?C.col:'#ffc94d'}"><small>${sub}</small><h2>${title}</h2><p class="lead">${esc(d.goal)}</p></div>
+    ${B?`<div class="bossc"><span>${CROWN}</span><div><b>${esc(B.name)}</b><p>${esc(B.boss.d)}</p></div></div>`:''}
+    <div class="lvch">${ruleChips(d)}</div>${intro}${ab?'<div class="lbl" style="margin:14px 2px 8px">Deine Booster</div>'+ab:''}
+    <button class="big" id="lvGo">${d.daily&&streakNow().done?'Nochmal spielen':'Spielen'}</button>`,b=>{b.querySelector('#lvGo').onclick=()=>{closeSheet();startArcade(d)}});
+}
+function startArcade(d){
+  gameKind='arcade';curArc=d;
+  const bots=[...d.bots].sort((a,b)=>(a.team===0)-(b.team===0));
+  const players=[{name:me?me.username:'Du',bot:false,team:0}].concat(bots.map(b=>({name:b.name,bot:true,team:b.team,boss:b.boss||null})));
+  showGame();
+  E.start({role:'local',map:d.map,planets:d.planets,hold:d.hold,diff:d.diff,players,me:0,mode:'arcade',teams:d.teams,arc:d.arc,seed:d.seed});
+  hint((d.daily?'Tägliche Herausforderung':'Level '+d.n)+' · '+d.goal,3200);
+}
+let abilSig='';
+function renderAbil(h){
+  const el=$('abil');if(!h.abil||!h.abil.length){if(abilSig){el.innerHTML='';abilSig=''}return}
+  const sig=h.abil.map(a=>a.k).join();
+  if(sig!==abilSig){abilSig=sig;el.innerHTML=h.abil.map(a=>`<button class="ab glass" data-k="${a.k}" aria-label="${ABI[a.k][0]}">${ABI[a.k][1]}<i></i><small></small></button>`).join('')}
+  for(const a of h.abil){const b=el.querySelector(`[data-k="${a.k}"]`);if(!b)continue;
+    const cd=a.cd>0,act=a.act>0||(a.k==='rocket'&&h.aim==='rocket');
+    b.classList.toggle('cd',cd);b.classList.toggle('act',act);
+    b.querySelector('i').style.setProperty('--p',cd?(a.cd/a.max*100)+'%':'0%');
+    b.querySelector('small').textContent=a.act>0?Math.ceil(a.act):cd?Math.ceil(a.cd):ABI[a.k][0];}
+}
+$('abil').onclick=e=>{const b=e.target.closest('.ab');if(!b)return;const k=b.dataset.k;
+  if(E.ability(k)){if(k==='rocket'){const G=E.state();hint(G&&G.aim?'Tippe auf einen gegnerischen Planeten':'Rakete abgebrochen',G&&G.aim?3000:1200)}else hint(k==='boost'?'Boost! 8 Sekunden dreifache Produktion':'Schild aktiv – 8 Sekunden unverwundbar',2200)}
+  else sfx.tap()};
+async function arcSync(){
+  if(!me)return;let cur=me.arcade_level|0;
+  while(cur<(arc.lvl|0)&&cur<100){try{me=await rpc('arcade_win',{p_level:cur+1});cur=me.arcade_level|0}catch(e){break}}
+  if(cur>arc.lvl){arc.lvl=cur;saveArc()}
+  renderMe();renderArcBadge();
+}
+async function arcEnd(r){
+  const d=curArc,win=r.won,before=me?me.level:0,L0=arcLvl();
+  let first=false,chapDone=false,xp=0,streak=null;
+  if(win){
+    if(d.daily){
+      const st=streakNow();
+      if(!st.done){xp=50;arc.streak=st.n+1;arc.daily=d.daily;saveArc();streak=arc.streak;
+        if(me){try{me=await rpc('daily_win');streak=me.daily_streak}catch(e){}}}
+    }else{
+      first=d.n>L0;xp=first?25:8;arc.lvl=Math.max(arc.lvl|0,d.n);saveArc();chapDone=first&&d.n%10===0;
+      if(me){try{me=await rpc('arcade_win',{p_level:d.n})}catch(e){}}
+    }
+    if(me)renderMe();
+  }
+  const lvUp=me&&me.level>before;
+  const col=win?(d.chapter?d.chapter.col:'#ffc94d'):'#ff5d73';
+  const m=Math.floor(r.t/60),s=Math.floor(r.t%60);
+  const TIPS=['Erobere zuerst nahe, kleine Planeten – sie füllen sich schnell.','Halte Truppen auf deinen Planeten zur Verteidigung zurück.','Kristalle und Sonnen zählen doppelt – sie entscheiden das Spiel.','Greife an, wenn der Gegner gerade woanders kämpft.','Nutze deine Booster im richtigen Moment – z. B. Schild bei einer Angriffswelle.'];
+  const title=win?(d.daily?'Herausforderung geschafft!':chapDone?'Kapitel geschafft!':d.boss?'Boss besiegt!':'Level geschafft!'):(r.reason==='time'?'Zeit abgelaufen':'Knapp daneben');
+  if(!d.arc.abil.length)TIPS.pop();
+  const lead=win?(d.daily?'Deine Serie: '+(streak??streakNow().n)+' '+((streak??0)===1?'Tag':'Tage')+' in Folge.':chapDone?'Du hast „'+esc(d.chapter.n)+'“ gemeistert.':first?'Weiter geht’s – das nächste Level wartet.':'Wiederholt – stark!'):esc(TIPS[Math.floor(Math.random()*TIPS.length)]);
+  const next=!d.daily&&win&&d.n<100?arcLevel(d.n+1):null;
+  setTimeout(()=>{
+    sheetLocked=true;
+    openSheet(`<div class="endt arcend" style="--cc:${col}">
+      ${chapDone?`<div class="unl"><div class="bigav avx" style="--c:${d.chapter.col}">${emb(BASE_EMBLEMS+d.c)}</div><small>Neues Emblem freigeschaltet</small></div>`:`<svg class="endbadge" viewBox="0 0 84 84"><circle cx="42" cy="42" r="38" fill="${col}" opacity=".14"/><circle cx="42" cy="42" r="26" fill="${col}" opacity=".9"/><ellipse cx="42" cy="42" rx="40" ry="13" fill="none" stroke="${col}" stroke-width="2.5" transform="rotate(-20 42 42)"/>${win?'<path d="M30 43l8 8 16-17" fill="none" stroke="#06202c" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>':'<path d="M33 33l18 18M51 33L33 51" stroke="#fff" stroke-width="5" stroke-linecap="round"/>'}</svg>`}
+      <h2>${title}</h2><p>${lead}</p>
+      <div class="sg"><div><b>${d.daily?'Tag':d.n}</b><span>${d.daily?'Herausforderung':'Level'}</span></div><div><b>${m}:${String(s).padStart(2,'0')}</b><span>Spielzeit</span></div><div><b>${xp?'+'+xp:'–'}</b><span>XP</span></div></div></div>
+      ${next?`<button class="big" id="aNext">Weiter: ${next.boss?'Boss':'Level '+next.n}</button>`:win?'':`<button class="big" id="aAgain">Nochmal</button>`}
+      ${win&&!next?`<button class="big" id="aAgain">Nochmal spielen</button>`:''}
+      <button class="big sec" id="aMap">Zur Kapitel-Karte</button>`,b=>{
+      const n=b.querySelector('#aNext'),a=b.querySelector('#aAgain');
+      if(n)n.onclick=()=>{sheetLocked=false;closeSheet();if(next.c!==d.c)arcChap=next.c;openLevelAfter(next)};
+      if(a)a.onclick=()=>{sheetLocked=false;closeSheet();startArcade(d)};
+      b.querySelector('#aMap').onclick=()=>{sheetLocked=false;closeSheet();showMenu();if(next&&next.c!==d.c)arcChap=next.c;goTab('arcade')};
+    });
+    win?sfx.win():sfx.lose();
+    if(lvUp)setTimeout(()=>{sfx.levelup();notify('Level '+me.level+' erreicht! 🎖️',null,null,3000)},900);
+    if(chapDone)setTimeout(()=>sfx.levelup(),500);
+  },700);
+}
+function openLevelAfter(d){if(d.intro.length||d.boss){showMenu();goTab('arcade');setTimeout(()=>openLevel(d),350)}else startArcade(d)}
 
 /* ---------- Online: Lobby ---------- */
 const QUICK={quick:{max:6,wait:25,label:'Schnelles Spiel'},teams:{max:6,wait:30,label:'Team 3 gegen 3'},ranked:{max:2,wait:0,label:'Ranked 1 gegen 1'},private:{max:10,wait:0,label:'Privater Raum'}};
@@ -621,7 +758,7 @@ function onbStep(s,offline){
       <div><span class="lbl">Farbe</span><div class="colors" id="oCol"></div></div>
       <div class="oact"><button class="obig" id="oNext">Weiter</button></div>`;
     const paint=()=>{avatarStyle($('oAv'),onbColor,'',onbEmb);$('oNm').textContent=onbName||'Dein Name';
-      $('oEmb').innerHTML=EMBLEMS.map((_,i)=>`<button class="${i===onbEmb?'on':''}" data-e="${i}" style="--c:${onbColor}">${emb(i)}</button>`).join('');
+      $('oEmb').innerHTML=EMBLEMS.slice(0,BASE_EMBLEMS).map((_,i)=>`<button class="${i===onbEmb?'on':''}" data-e="${i}" style="--c:${onbColor}">${emb(i)}</button>`).join('');
       $('oCol').innerHTML=AVCOL.map(c=>`<button style="background:${c}" data-c="${c}" class="${c===onbColor?'on':''}" aria-label="Farbe"></button>`).join('')};
     $('oName').value=onbName;paint();
     $('oEmb').onclick=e=>{const b=e.target.closest('button');if(!b)return;onbEmb=+b.dataset.e;sfx.tap();paint()};
@@ -743,11 +880,12 @@ E.init($('cv'),{
   onHud,onEnd,
   onCmd:c=>{if(net)net.ch.send({type:'broadcast',event:'cmd',payload:{uid:me.id,c}})},
   onSnap:s=>{if(net&&net.isHost)net.ch.send({type:'broadcast',event:'snap',payload:s})},
-  onHint:k=>{if(k==='tapPlanet'&&!store.get('orbit.tut'))hint('Jetzt ein Ziel antippen – z. B. einen grauen Planeten',4000);else if(k===null){if(!store.get('orbit.tut')){store.set('orbit.tut',1);hint('Stark! Ring voll = Planet erobert.',3000)}}},
+  onHint:k=>{if(typeof k==='string'&&k.startsWith('wave:')){hint(k.slice(5)+' startet eine Angriffswelle!',2600);sfx.lost();return}if(k==='aimCancel'){hint('Rakete abgebrochen',1500);return}if(k==='tapPlanet'&&!store.get('orbit.tut'))hint('Jetzt ein Ziel antippen – z. B. einen grauen Planeten',4000);else if(k===null){if(!store.get('orbit.tut')){store.set('orbit.tut',1);hint('Stark! Ring voll = Planet erobert.',3000)}}},
   onSfx:k=>{if(sfx[k])sfx[k]()},
   onDemoEnd:()=>{if($('menu').classList.contains('on')||$('lobby').classList.contains('on'))demo()}
 });
-renderMode();renderMapCard();goTab('kampf');demo();
+renderMode();renderMapCard();goTab('kampf');demo();renderArcBadge();
+{const ap=$('app');ap.addEventListener('scroll',()=>{if(ap.scrollTop||ap.scrollLeft){ap.scrollTop=0;ap.scrollLeft=0}})}
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 
 (async()=>{
@@ -765,3 +903,4 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(
   }
 })();
 setTimeout(bootDone,6000);
+if(location.hash==='#dbg')window.ODBG={E,startArcade,arcLevel,daily,openLevel};

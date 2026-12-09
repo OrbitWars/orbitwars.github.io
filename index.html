@@ -32,6 +32,7 @@
     </div>
     <div class="hold glass" id="hold"><span id="holdT"></span><svg class="ring" viewBox="0 0 36 36"><circle cx="18" cy="18" r="15" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="4"/><circle id="holdC" cx="18" cy="18" r="15" fill="none" stroke-width="4" stroke-linecap="round" stroke-dasharray="94.2" transform="rotate(-90 18 18)"/><text id="holdN" x="18" y="19" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="12" font-weight="700" font-family="Inter"></text></svg></div>
     <div class="toast glass" id="toast"></div>
+    <div class="abil" id="abil"></div>
     <div class="emopick glass" id="emopick"></div>
     <div class="dock glass">
       <button class="db" id="allB"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10" cy="10" r="7" stroke-dasharray="3 2.4"/><circle cx="10" cy="10" r="2.2" fill="currentColor"/></svg>Alle</button>
@@ -68,9 +69,18 @@
         </div>
       </section>
 
+      <!-- Arcade -->
+      <section class="page scroll" id="pg-arcade">
+        <div class="ahead"><h2 class="ptitle">Arcade</h2><div class="aprog"><b id="aLvl">1</b><span>/ 100</span></div></div>
+        <button class="daily glass" id="dailyCard"></button>
+        <div class="chaps" id="chaps"></div>
+        <div class="cban glass" id="cBan"></div>
+        <div class="path" id="aPath"></div>
+      </section>
+
       <!-- Karten -->
       <section class="page scroll" id="pg-karten">
-        <h2 class="ptitle">Galaxie</h2>
+        <div class="phead"><button class="rb" id="kBack" aria-label="Zurück"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12.5 4 6.5 10l6 6"/></svg></button><h2 class="ptitle">Galaxie</h2></div>
         <div class="seg2 glass" id="kartSeg"><button class="on" data-v="maps">Karten</button><button data-v="planets">Planeten</button></div>
         <div id="kMaps"><div class="mg" id="mg"></div></div>
         <div id="kPlanets" hidden><div class="pg" id="pgrid"></div>
@@ -132,7 +142,7 @@
     </div>
 
     <nav class="tabbar glass" id="tabbar">
-      <button data-t="karten"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M9 4 3.5 6v14L9 18l6 2 5.5-2V4L15 6z"/><path d="M9 4v14M15 6v14"/></svg>Karten</button>
+      <button data-t="arcade"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="18" r="2.4"/><circle cx="18" cy="6" r="2.4"/><path d="M8.3 17.2c4.5-1 2.6-6.6 6.2-8.1M12 3.5l1 2 2.2.3-1.6 1.5.4 2.2-2-1-2 1 .4-2.2-1.6-1.5 2.2-.3z"/></svg>Arcade<i class="badge" id="arcBadge" hidden></i></button>
       <button data-t="sozial"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 19.5c.8-3.4 3.4-5 6.5-5s5.7 1.6 6.5 5"/><circle cx="17" cy="9.5" r="2.6"/><path d="M17.5 14.6c2.2.3 3.6 1.7 4 3.9"/></svg>Sozial<i class="badge" id="socBadge" hidden></i></button>
       <button data-t="kampf" class="on center"><span class="cbtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 17.5 3 6V3h3l11.5 11.5M13 19l6-6M16 16l4 4M19 21l2-2"/><path d="M9.5 6.5 18 3h3v3l-3.5 8.5"/></svg></span>Kampf</button>
       <button data-t="rang"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M7 4h10v4a5 5 0 0 1-10 0z"/><path d="M7 5H4.5a3 3 0 0 0 3.2 4M17 5h2.5a3 3 0 0 1-3.2 4M12 13v3M8.5 20h7l-1-4h-5z"/></svg>Rangliste</button>

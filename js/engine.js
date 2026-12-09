@@ -8,8 +8,12 @@ export const TYPE={
   ice:{n:'Eis',d:'Truppen halten doppelt aus, Gegner werden in der Nähe langsamer.',hp:2,dmg:1,spd:.72,prod:.85,pts:1,c1:'#eefaff',c2:'#4f97c0'},
   gas:{n:'Gas',d:'Produziert fast doppelt so schnell, aber schwache Truppen.',hp:.6,dmg:.6,spd:1.2,prod:1.75,pts:1,c1:'#c9a8ff',c2:'#23857e'},
   crystal:{n:'Kristall',d:'Produziert langsam, zählt aber doppelt für den Sieg.',hp:1,dmg:1,spd:1,prod:.6,pts:2,c1:'#a8fff0',c2:'#2a56c0'},
-  sun:{n:'Sonne',d:'Riesig und stark umkämpft. Produziert extrem viel, zählt doppelt.',hp:1.5,dmg:1.5,spd:1,prod:1,pts:2,c1:'#fff8cf',c2:'#ff9410'}
+  sun:{n:'Sonne',d:'Riesig und stark umkämpft. Produziert extrem viel, zählt doppelt.',hp:1.5,dmg:1.5,spd:1,prod:1,pts:2,c1:'#fff8cf',c2:'#ff9410'},
+  fort:{n:'Festung',d:'Gepanzert: Angriffe richten nur halben Schaden an, Truppen halten doppelt aus.',hp:2,dmg:1,spd:.9,prod:.7,pts:1,kind:'rock',shield:.5,c1:'#d4dbe6',c2:'#3a4558'},
+  hole:{n:'Schwarzes Loch',d:'Zieht vorbeifliegende Truppen an und verschlingt sie. Kann nicht erobert werden.',hp:0,dmg:0,spd:0,prod:0,pts:0,special:1,c1:'#2b1640',c2:'#000'},
+  worm:{n:'Wurmloch',d:'Truppen, die hineinfliegen, kommen am Partner-Wurmloch wieder heraus.',hp:0,dmg:0,spd:0,prod:0,pts:0,special:1,c1:'#7cf2ff',c2:'#3a1a7a'}
 };
+export const SPECIAL=t=>!!(TYPE[t]&&TYPE[t].special);
 const KEYS=['rock','fire','ice','gas','crystal','sun'],KIDX={rock:0,fire:1,ice:2,gas:3,crystal:4,sun:5};
 const BASESPD=95,SNAPMS=125;
 let UNITCAP=300;
@@ -19,7 +23,7 @@ let RNG=Math.random;
 function mulberry(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 function rnd(a,b){return a+RNG()*(b-a)}
 function pick(w){let s=0;for(const k in w)s+=w[k];let r=RNG()*s;for(const k in w){r-=w[k];if(r<=0)return k}return Object.keys(w)[0]}
-function mkPlanet(x,y,size,type){const S=SIZE[size],T=TYPE[type];return{id:0,x,y,size,type,r:S.r,cap:S.cap,prod:S.prod*T.prod,max:S.max,owner:-1,claimer:-1,fill:0,acc:0,orbit:0,list:[],rot:Math.random()*6.28}}
+function mkPlanet(x,y,size,type){const S=SIZE[size],T=TYPE[type];return{id:0,x,y,size,type,r:T.special?(type==='hole'?30:24):S.r,cap:T.special?0:S.cap,prod:S.prod*T.prod,max:S.max,owner:-1,claimer:-1,fill:0,acc:0,orbit:0,list:[],rot:Math.random()*6.28}}
 const gs=()=>(rnd(0,1)+rnd(0,1)+rnd(0,1)-1.5)/1.5;
 const ring=(r,j)=>{const a=rnd(0,6.283),rr=r+gs()*j;return[.5+Math.cos(a)*rr,.5+Math.sin(a)*rr]};
 const one=k=>Math.floor(rnd(0,k));
@@ -76,6 +80,26 @@ export function buildMap(mi,WW,WH,np,want){
   return planets;
 }
 
+/* ---------- Arcade: Sonderplaneten & Bosse ---------- */
+function retype(p,type){const T=TYPE[type];p.type=type;p.prod=SIZE[p.size].prod*T.prod;if(T.special){p.r=type==='hole'?30:24;p.cap=0}}
+function arcMods(P,a,players,WW,WH,seed){
+  const prev=RNG;RNG=mulberry(seed*977+13);
+  const free=()=>P.filter(p=>!p.home&&p.type!=='sun'&&!SPECIAL(p.type)&&!p.fixed);
+  const homes=P.filter(p=>p.home),far=(p,d)=>homes.every(h=>Math.hypot(h.x-p.x,h.y-p.y)>d);
+  for(let i=0;i<(a.holes||0);i++){const c=free().filter(p=>far(p,170));if(!c.length)break;const p=c[one(c.length)];retype(p,'hole');p.fixed=1}
+  for(let i=0;i<(a.worms||0);i++){
+    const c=free().filter(p=>far(p,120));if(c.length<2)break;
+    const A=c[one(c.length)];let B=null,bd=0;for(const q of c){if(q===A)continue;const d=Math.hypot(q.x-A.x,q.y-A.y)*(.7+RNG()*.6);if(d>bd){bd=d;B=q}}
+    retype(A,'worm');retype(B,'worm');A.twin=B.id;B.twin=A.id;A.fixed=B.fixed=1;
+  }
+  const ft=free();for(let i=0;i<Math.min(a.forts||0,ft.length);i++){const k=one(ft.length),p=ft.splice(k,1)[0];if(p.size==='s'){p.size='m';p.r=SIZE.m.r;p.cap=SIZE.m.cap;p.max=SIZE.m.max}retype(p,'fort');p.fixed=1}
+  if(a.types){for(const p of free())if(RNG()<.7)retype(p,pick(a.types))}
+  for(const pl of players)if(pl.boss){const h=P.find(p=>p.home&&p.owner===pl.id);if(h){h.size='l';h.r=SIZE.l.r;h.cap=SIZE.l.cap;h.max=SIZE.l.max;h.fill=h.cap;retype(h,pl.boss.home||'rock');h.prod=SIZE.l.prod*1.2}}
+  RNG=prev;
+}
+const bossOf=o=>o>=0&&G.players[o]&&G.players[o].boss;
+const hasB=(o,k)=>{const b=bossOf(o);return !!(b&&b.ab&&b.ab.includes(k))};
+
 /* ---------- Zustand ---------- */
 let G=null,cv=null,ctx=null,dpr=1,bgC=null,twinkle=[],view={s:1,ox:0,oy:0,s0:1,bx:0,by:0};
 let H={onHud(){},onEnd(){},onCmd(){},onSnap(){},onHint(){}};
@@ -98,14 +122,18 @@ export function start(cfg){
   UNITCAP=Math.max(110,Math.round(1800/np));
   let {WW,WH}=cfg;
   if(!WW){({WW,WH}=worldDims(np,want,cv.clientWidth||600,cv.clientHeight||600,cfg.demo))}
-  const players=cfg.players.map((p,i)=>({id:i,col:PCOL[i],name:p.name||PNAME[i],bot:!!p.bot,alive:true,think:.5+Math.random()*1.5,team:cfg.teams?p.team:i,uid:p.uid||null,emote:null}));
+  const players=cfg.players.map((p,i)=>({id:i,col:PCOL[i],name:p.name||PNAME[i],bot:!!p.bot,alive:true,think:.5+Math.random()*1.5,team:cfg.teams?p.team:i,uid:p.uid||null,emote:null,boss:p.boss||null}));
   const planets=buildMap(cfg.map,WW,WH,np,want);
+  if(cfg.arc)arcMods(planets,cfg.arc,players,WW,WH,cfg.seed||1);
   const teams=[...new Set(players.map(p=>p.team))];
   let total=0;for(const p of planets)total+=TYPE[p.type].pts;
   G={role:cfg.role,demo:!!cfg.demo,mode:cfg.mode||'training',teams:!!cfg.teams,teamIds:teams,map:cfg.map,WW,WH,players,planets,troops:[],shots:[],fx:[],t:0,
      target:Math.ceil(total/2),total,hold:cfg.hold,diff:cfg.diff??opts.diff,me:cfg.me??-1,holdBy:-1,holdT:0,over:false,paused:false,lasso:null,line:null,
-     nextId:1,st:{sent:0,cap:0,lost:0,prod:0,peak:0},snapAt:0,lastSnapT:0,tmap:new Map(),emotes:[]};
-  if(G.role!=='client')for(const p of planets)if(p.home)for(let i=0;i<12;i++)spawn(p,p.owner);
+     nextId:1,st:{sent:0,cap:0,lost:0,prod:0,peak:0},snapAt:0,lastSnapT:0,tmap:new Map(),emotes:[],
+     arc:cfg.arc||null,fog:!!(cfg.arc&&cfg.arc.fog),limit:(cfg.arc&&cfg.arc.limit)||0,met:(cfg.arc&&cfg.arc.meteors)||0,metT:6,meteors:[],rockets:[],vis:null,visT:0,
+     abil:{list:(cfg.arc&&cfg.arc.abil)||[],cd:{},act:{}},aim:null,waveT:{},reason:null};
+  if(G.role!=='client')for(const p of planets)if(p.home){const b=players[p.owner].boss;for(let i=0;i<(b?b.start||24:12);i++)spawn(p,p.owner)}
+  if(G.fog)updVis();
   fit();
   if(!G.demo&&(want>30||np>5)){const h=planets.find(p=>p.home&&p.owner===G.me);if(h)centerOn(h.x,h.y-40,view.s0*2)}
   H.onHud(hudState());
@@ -117,7 +145,8 @@ export function setBot(slot,v){if(G&&G.players[slot])G.players[slot].bot=v}
 
 function spawn(p,o){
   const T=TYPE[p.type];
-  const t={id:G.nextId,x:p.x,y:p.y,px:p.x,py:p.y,o,k:p.type,hp:T.hp,st:0,p:p.id,a:Math.random()*6.283,or:p.r+7+Math.random()*13,w:(.5+Math.random()*.4)*(40/(p.r+15)),tp:-1,tx:0,ty:0,cd:Math.random()*2,sel:false,dead:false,ph:Math.random()*6.28};
+  const k=hasB(o,'pyro')?'fire':(T.kind||p.type);
+  const t={id:G.nextId,x:p.x,y:p.y,px:p.x,py:p.y,o,k,hp:T.hp*(hasB(o,'titan')?2:1),st:0,p:p.id,a:Math.random()*6.283,or:p.r+7+Math.random()*13,w:(.5+Math.random()*.4)*(40/(p.r+15)),tp:-1,tx:0,ty:0,cd:Math.random()*2,sel:false,dead:false,ph:Math.random()*6.28};
   G.nextId=(G.nextId+1)&0xffff||1;
   G.troops.push(t);G.tmap.set(t.id,t);
 }
@@ -130,10 +159,14 @@ function joinOrbit(t,p){t.st=0;t.p=p.id;t.a=Math.atan2(t.y-p.y,t.x-p.x);t.or=p.r
 function kill(t){t.dead=true;G.tmap.delete(t.id);if(t.o===G.me&&!G.demo)G.st.lost++}
 function arrive(t,p){
   const T=TYPE[t.k];
+  if(p.type==='hole'){fx(p.x,p.y,4,'#b48cff',.35);kill(t);return}
+  if(p.type==='worm'){const q=t.wt>G.t?p:G.planets[p.twin];if(q){const a=Math.random()*6.283;t.x=t.px=q.x+Math.cos(a)*(q.r+14);t.y=t.py=q.y+Math.sin(a)*(q.r+14);t.st=2;t.tx=t.x;t.ty=t.y;t.wt=G.t+1.2;fx(q.x,q.y,q.r,'#7cf2ff',.35)}return}
+  if(p.owner>=0&&!ally(p.owner,t.o)&&p.owner===G.me&&G.abil.act.shield>0){fx(t.x,t.y,3,'#9fe8ff',.3);kill(t);return}
+  const sh=(TYPE[p.type].shield||1)*(p.owner>=0&&hasB(p.owner,'shield')&&G.t%20<8?.5:1);
   if(p.owner>=0&&ally(p.owner,t.o)){if(p.fill<p.cap){p.fill=Math.min(p.cap,p.fill+1);t.dead=true;G.tmap.delete(t.id)}else joinOrbit(t,p);return}
   if(p.owner===-1){
     if(p.claimer===-1||ally(p.claimer,t.o)){if(p.claimer===-1)p.claimer=t.o;p.fill+=1;if(p.fill>=p.cap){p.fill=p.cap;p.owner=p.claimer;p.acc=0;captured(p,p.owner)}}
-    else{p.fill-=T.dmg;if(p.fill<=0){p.fill=0;p.claimer=-1}}
+    else{p.fill-=T.dmg*sh;if(p.fill<=0){p.fill=0;p.claimer=-1}}
     t.dead=true;G.tmap.delete(t.id);return;
   }
   let hp=t.hp;
@@ -141,7 +174,7 @@ function arrive(t,p){
     if(hp<=0)break;if(d.dead||d.st!==0||!ally(d.o,p.owner))continue;
     d.hp-=T.dmg;hp-=TYPE[d.k].dmg;if(d.hp<=0)kill(d);
   }
-  if(hp>0){p.fill-=T.dmg;if(p.fill<=0){fx(p.x,p.y,p.r,'#ffffff',.5);lostPlanet(p,p.owner);p.owner=-1;p.claimer=-1;p.fill=0}}
+  if(hp>0){p.fill-=T.dmg*sh;if(p.fill<=0){fx(p.x,p.y,p.r,'#ffffff',.5);lostPlanet(p,p.owner);p.owner=-1;p.claimer=-1;p.fill=0}}
   kill(t);
 }
 function send(list,target,pt){
@@ -158,7 +191,7 @@ function step(dt){
   for(const p of P){
     if(p.owner<0)continue;
     if(p.fill<p.cap){p.fill=Math.min(p.cap,p.fill+dt*p.prod*.5);continue}
-    p.acc+=dt*p.prod;
+    p.acc+=dt*p.prod*(hasB(p.owner,'swarm')?1.8:1)*(p.owner===G.me&&G.abil.act.boost>0?3:1);
     while(p.acc>=1){p.acc-=1;if(p.orbit<p.max&&pc[p.owner]<UNITCAP){spawn(p,p.owner);p.orbit++;pc[p.owner]++;if(p.owner===G.me)G.st.prod++}}
   }
   for(let i=0;i<TR.length;i++){
@@ -172,12 +205,16 @@ function step(dt){
       let gx,gy,stop;
       if(t.tp>=0){const p=P[t.tp];gx=p.x;gy=p.y;stop=p.r+2}else{gx=t.tx;gy=t.ty;stop=3}
       let sp=BASESPD*T.spd;
-      for(const q of P)if(q.type==='ice'&&q.owner>=0&&!ally(q.owner,t.o)&&Math.abs(q.x-t.x)<q.r+70&&Math.hypot(q.x-t.x,q.y-t.y)<q.r+70){sp*=.55;break}
+      for(const q of P)if((q.type==='ice'||(q.owner>=0&&hasB(q.owner,'frost')))&&q.owner>=0&&!ally(q.owner,t.o)&&Math.abs(q.x-t.x)<q.r+70&&Math.hypot(q.x-t.x,q.y-t.y)<q.r+70){sp*=.55;break}
+      if(G.arc){let gone=false;for(const q of P){
+        if(q.type==='hole'&&q.id!==t.tp){const ddx=q.x-t.x,ddy=q.y-t.y,dd=Math.hypot(ddx,ddy);if(dd<q.r+95){if(dd<q.r*.8){fx(q.x,q.y,4,'#b48cff',.35);kill(t);gone=true;break}const f=(1-dd/(q.r+95))*150*dt;t.x+=ddx/dd*f;t.y+=ddy/dd*f}}
+        else if(q.type==='worm'&&q.id!==t.tp&&!(t.wt>G.t)&&Math.hypot(q.x-t.x,q.y-t.y)<q.r){const z=P[q.twin];t.x=t.px=z.x;t.y=t.py=z.y;t.wt=G.t+1.5;fx(z.x,z.y,z.r,'#7cf2ff',.35);break}
+      }if(gone)continue}
       const dx=gx-t.x,dy=gy-t.y,d=Math.hypot(dx,dy);
       if(d<=stop+sp*dt){if(t.tp>=0)arrive(t,P[t.tp]);else{t.st=2;t.x=gx;t.y=gy}}
       else{t.x+=dx/d*sp*dt;t.y+=dy/d*sp*dt}
     }else{t.x=t.tx+Math.sin(G.t*1.1+t.ph)*4;t.y=t.ty+Math.cos(G.t*.9+t.ph)*4}
-    if(t.k==='fire'&&!t.dead){
+    if((t.k==='fire'||hasB(t.o,'pyro'))&&!t.dead){
       t.cd-=dt;
       if(t.cd<=0){
         let best=null,bd=95*95;
@@ -194,8 +231,60 @@ function step(dt){
   }
   G.shots=G.shots.filter(s=>s.life>0);
   if(TR.length>200&&Math.random()<.1)G.troops=TR.filter(t=>!t.dead);
-  for(const b of G.players){if(!b.bot||!b.alive)continue;b.think-=dt;if(b.think<=0){botThink(b);b.think=(G.demo?1.6:[3.6,2.4,1.4][G.diff])*(.75+Math.random()*.5)}}
+  for(const b of G.players){if(!b.bot||!b.alive)continue;b.think-=dt;if(b.think<=0){botThink(b);b.think=(G.demo?1.6:[3.6,2.4,1.4][G.diff])*(b.boss?.8:1)*(.75+Math.random()*.5)}}
+  if(G.arc)arcStep(dt);
   checkWin(dt);
+}
+/* ---------- Arcade: Meteoriten, Raketen, Fähigkeiten, Nebel, Bosse ---------- */
+function arcStep(dt){
+  const A=G.abil;for(const k in A.cd)A.cd[k]=Math.max(0,A.cd[k]-dt);for(const k in A.act)A.act[k]=Math.max(0,A.act[k]-dt);
+  if(G.met){G.metT-=dt;if(G.metT<=0){G.metT=G.met*(.7+Math.random()*.6);
+    const side=Math.floor(Math.random()*4),W=G.WW,Hh=G.WH,pt=()=>side===0?[Math.random()*W,-40]:side===1?[W+40,Math.random()*Hh]:side===2?[Math.random()*W,Hh+40]:[-40,Math.random()*Hh];
+    const [x0,y0]=pt(),tx=W*(.2+Math.random()*.6),ty=Hh*(.2+Math.random()*.6),d=Math.hypot(tx-x0,ty-y0);
+    G.meteors.push({x:x0,y:y0,vx:(tx-x0)/d*190,vy:(ty-y0)/d*190,r:16+Math.random()*10,warn:1.4,life:12,x0,y0});H.onSfx&&H.onSfx('notify')}}
+  for(const m of G.meteors){
+    if(m.warn>0){m.warn-=dt;continue}
+    m.x+=m.vx*dt;m.y+=m.vy*dt;m.life-=dt;
+    for(const t of G.troops)if(!t.dead&&Math.abs(t.x-m.x)<m.r+4&&Math.hypot(t.x-m.x,t.y-m.y)<m.r+4){kill(t)}
+    if(m.x<-80||m.y<-80||m.x>G.WW+80||m.y>G.WH+80)m.life=0;
+  }
+  G.meteors=G.meteors.filter(m=>m.life>0);
+  for(const r of G.rockets){
+    const p=G.planets[r.tp],dx=p.x-r.x,dy=p.y-r.y,d=Math.hypot(dx,dy),sp=420*dt;r.px=r.x;r.py=r.y;
+    if(d<=sp+p.r*.5){r.done=true;fx(p.x,p.y,p.r,'#ffcf6a',.9);fx(p.x,p.y,p.r+20,'#ff7a3a',1.1);vib(30);H.onSfx&&H.onSfx('lost');
+      for(const t of G.troops)if(!t.dead&&!ally(t.o,G.me)&&Math.hypot(t.x-p.x,t.y-p.y)<p.r+45&&Math.random()<.75)kill(t);
+      if(p.owner>=0&&!ally(p.owner,G.me)){p.fill*=.45;if(p.fill<1){lostPlanet(p,p.owner);p.owner=-1;p.claimer=-1;p.fill=0}}
+      else if(p.owner<0&&p.claimer>=0&&!ally(p.claimer,G.me))p.fill*=.4;
+    }else{r.x+=dx/d*sp;r.y+=dy/d*sp}
+  }
+  G.rockets=G.rockets.filter(r=>!r.done);
+  for(const b of G.players){if(!b.boss||!b.alive||!b.boss.ab.includes('wave'))continue;
+    G.waveT[b.id]=(G.waveT[b.id]??(b.boss.wave||24))-dt;
+    if(G.waveT[b.id]<=0){G.waveT[b.id]=b.boss.wave||24;
+      const tg=G.planets.filter(p=>p.owner===G.me).sort((a,c)=>c.prod*c.r-a.prod*a.r)[0];
+      if(tg){const list=G.troops.filter(t=>!t.dead&&t.o===b.id&&t.st!==1);send(list.slice(0,Math.ceil(list.length*.7)),tg);H.onHint&&H.onHint('wave:'+b.name)}}
+  }
+  if(G.limit&&G.t>=G.limit&&!G.over){G.reason='time';return end(-3)}
+  if(G.fog){G.visT-=dt;if(G.visT<=0){G.visT=.25;updVis()}}
+}
+function updVis(){
+  const V=new Set(),mineP=G.planets.filter(p=>G.me>=0&&p.owner>=0&&ally(p.owner,G.me));
+  const eyes=mineP.map(p=>[p.x,p.y,p.r+230]);for(const t of G.troops)if(!t.dead&&t.o===G.me&&t.st!==0&&Math.random()<.35)eyes.push([t.x,t.y,150]);
+  for(const p of G.planets){if(p.type==='sun'||SPECIAL(p.type)){V.add(p.id);continue}for(const e of eyes)if(Math.hypot(p.x-e[0],p.y-e[1])<e[2]+p.r){V.add(p.id);break}}
+  G.vis=V;G.eyes=eyes;
+}
+const seen=(x,y)=>{if(!G.fog||!G.eyes)return true;for(const e of G.eyes)if(Math.abs(x-e[0])<e[2]&&Math.hypot(x-e[0],y-e[1])<e[2])return true;return false};
+export function ability(k){
+  if(!live()||!G.abil.list.includes(k)||G.abil.cd[k]>0)return false;
+  if(k==='rocket'){G.aim=G.aim==='rocket'?null:'rocket';hud();return true}
+  G.abil.act[k]=8;G.abil.cd[k]=k==='boost'?40:45;
+  const col=k==='boost'?'#5ee38b':'#9fe8ff';for(const p of G.planets)if(p.owner===G.me)fx(p.x,p.y,p.r,col,.9);
+  vib(15);H.onSfx&&H.onSfx('levelup');hud();return true;
+}
+function fireRocket(p){
+  const own=G.planets.filter(q=>q.owner===G.me);if(!own.length){G.aim=null;return}
+  own.sort((a,b)=>Math.hypot(a.x-p.x,a.y-p.y)-Math.hypot(b.x-p.x,b.y-p.y));
+  G.rockets.push({x:own[0].x,y:own[0].y,px:own[0].x,py:own[0].y,tp:p.id});G.aim=null;G.abil.cd.rocket=35;vib(12);H.onSfx&&H.onSfx('send');hud();
 }
 export function points(o){let s=0;for(const p of G.planets)if(p.owner===o)s+=TYPE[p.type].pts;return s}
 function teamPoints(team){let s=0;for(const p of G.planets)if(p.owner>=0&&G.players[p.owner].team===team)s+=TYPE[p.type].pts;return s}
@@ -222,7 +311,7 @@ function end(team){
 }
 export function result(){
   const me=G.me>=0?G.players[G.me]:null;
-  return{winTeam:G.winTeam,won:!!me&&me.team===G.winTeam,winners:G.players.filter(p=>p.team===G.winTeam).map(p=>p.name),t:G.t,st:G.st,mode:G.mode,teams:G.teams};
+  return{reason:G.reason,winTeam:G.winTeam,won:!!me&&me.team===G.winTeam,winners:G.players.filter(p=>p.team===G.winTeam).map(p=>p.name),t:G.t,st:G.st,mode:G.mode,teams:G.teams};
 }
 
 /* ---------- Bots ---------- */
@@ -234,7 +323,7 @@ function botThink(b){
   if(!avail.length)return;
   let best=null,bs=-1,bneed=0;
   for(const p of P){
-    if(p.owner===me&&p.fill>=p.cap)continue;
+    if(SPECIAL(p.type)||(p.owner===me&&p.fill>=p.cap))continue;
     if(p.owner>=0&&p.owner!==me&&ally(p.owner,me))continue;
     let need;
     if(p.owner===me)need=p.cap-p.fill;
@@ -366,6 +455,12 @@ function sprite(type,v){
     g.fillStyle='#2a0d08';g.globalAlpha=.55;g.fillRect(0,0,S,S);g.globalAlpha=1;
     for(let i=0;i<160;i++){g.fillStyle=`rgba(0,0,0,${rr(.05,.15)})`;g.beginPath();g.arc(rr(0,S),rr(0,S),rr(3,S*.06),0,6.283);g.fill()}
   }
+  if(type==='fort'){
+    g.strokeStyle='rgba(20,28,40,.55)';g.lineWidth=S*.007;
+    for(let i=-6;i<=6;i++){g.beginPath();g.moveTo(cx-R,cy+i*R/6);g.lineTo(cx+R,cy+i*R/6+R*.08);g.stroke()}
+    for(let i=0;i<26;i++){const x=rr(cx-R,cx+R),y=rr(cy-R,cy+R),w=rr(R*.1,R*.3),h=rr(R*.05,R*.12);g.fillStyle=rn()<.5?'rgba(255,255,255,.1)':'rgba(10,20,40,.25)';g.fillRect(x,y,w,h)}
+    for(let i=0;i<18;i++){g.fillStyle=`rgba(98,210,255,${rr(.3,.8)})`;g.fillRect(rr(cx-R*.8,cx+R*.8),rr(cy-R*.8,cy+R*.8),S*.008,S*.008)}
+  }
   if(type==='sun'){
     for(let i=0;i<900;i++){g.fillStyle=rn()<.5?`rgba(255,255,230,${rr(.05,.18)})`:`rgba(200,90,0,${rr(.04,.14)})`;g.beginPath();g.arc(rr(0,S),rr(0,S),rr(1.5,S*.018),0,6.283);g.fill()}
   }
@@ -399,13 +494,36 @@ function buildBg(W,Hh){
   const vg=b.createRadialGradient(W/2,Hh/2,Math.min(W,Hh)*.3,W/2,Hh/2,Math.max(W,Hh)*.75);vg.addColorStop(0,'rgba(0,0,0,0)');vg.addColorStop(1,'rgba(0,0,0,.55)');b.fillStyle=vg;b.fillRect(0,0,W,Hh);
   twinkle=Array.from({length:22},()=>({x:Math.random()*W,y:Math.random()*Hh,p:Math.random()*6.28,s:.5+Math.random()*1.2}));
 }
+function drawSpecial(c,p,t){
+  const {x,y,r}=p;
+  if(p.type==='hole'){
+    const g=c.createRadialGradient(x,y,r*.5,x,y,r*3.2);g.addColorStop(0,'rgba(140,80,255,.35)');g.addColorStop(.4,'rgba(80,40,160,.12)');g.addColorStop(1,'rgba(0,0,0,0)');c.fillStyle=g;c.beginPath();c.arc(x,y,r*3.2,0,6.283);c.fill();
+    c.save();c.translate(x,y);
+    for(let i=0;i<3;i++){c.rotate(t*.6+i*2.1);c.strokeStyle=`rgba(${i?'190,150,255':'255,200,140'},${.55-i*.12})`;c.lineWidth=r*.09;c.beginPath();c.ellipse(0,0,r*1.55,r*.5,0,0,6.283);c.stroke()}
+    c.restore();
+    c.fillStyle='#000';c.beginPath();c.arc(x,y,r*.82,0,6.283);c.fill();c.strokeStyle='rgba(255,220,180,.85)';c.lineWidth=r*.07;c.beginPath();c.arc(x,y,r*.84,0,6.283);c.stroke();
+  }else{
+    const g=c.createRadialGradient(x,y,r*.2,x,y,r*1.9);g.addColorStop(0,'rgba(124,242,255,.35)');g.addColorStop(1,'rgba(124,242,255,0)');c.fillStyle=g;c.beginPath();c.arc(x,y,r*1.9,0,6.283);c.fill();
+    c.save();c.translate(x,y);
+    for(let i=0;i<5;i++){c.rotate(-t*.9-i*.5);c.strokeStyle=i%2?'rgba(170,120,255,.7)':'rgba(124,242,255,.8)';c.lineWidth=r*.08;c.beginPath();c.arc(0,0,r*(1-i*.16),0,4.2);c.stroke()}
+    c.restore();c.fillStyle='rgba(10,4,30,.9)';c.beginPath();c.arc(x,y,r*.22,0,6.283);c.fill();
+  }
+}
 export function drawBody(c,p){
+  if(SPECIAL(p.type))return drawSpecial(c,p,performance.now()/1000);
   const sp=sprite(p.type,(p.id??0)%3),D=p.r/SPR_R*(sp.S===512?1:1);
   const k=p.r/sp.R;c.drawImage(sp.c,p.x-sp.S/2*k,p.y-sp.S/2*k,sp.S*k,sp.S*k);
 }
 function label(t,x,y,fs,fill,weight){ctx.font=`${weight||700} ${fs}px Inter,system-ui,sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='rgba(0,0,0,.55)';ctx.fillText(t,x,y+fs*.07);ctx.fillStyle=fill||'#fff';ctx.fillText(t,x,y)}
 function drawPlanet(p,selP,hot){
   const {x,y,r}=p,s=view.s,px1=1/s;
+  if(SPECIAL(p.type)){drawSpecial(ctx,p,G.t);if(p.type==='worm'&&G.planets[p.twin]){const q=G.planets[p.twin];if(p.id<q.id){ctx.strokeStyle='rgba(124,242,255,.13)';ctx.setLineDash([3*px1,9*px1]);ctx.lineDashOffset=-G.t*20;ctx.lineWidth=px1*1.4;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(q.x,q.y);ctx.stroke();ctx.setLineDash([]);ctx.lineDashOffset=0}}
+    if(hot){ctx.strokeStyle='#fff';ctx.lineWidth=Math.max(1.4*px1,1.1);ctx.setLineDash([4*px1*1.5,5*px1*1.5]);ctx.beginPath();ctx.arc(x,y,r+22,0,6.283);ctx.stroke();ctx.setLineDash([])}return}
+  if(G.fog&&G.vis&&!G.vis.has(p.id)){ctx.globalAlpha=.32;drawBody(ctx,p);ctx.globalAlpha=1;ctx.strokeStyle='rgba(255,255,255,.08)';ctx.lineWidth=Math.max(2*px1,1.6);ctx.beginPath();ctx.arc(x,y,r+6+2*px1,0,6.283);ctx.stroke();label('?',x,y+.5,Math.max(r*.62,13*px1),'rgba(255,255,255,.45)',600);return}
+  if(G.abil&&G.abil.act.shield>0&&p.owner===G.me){ctx.fillStyle='rgba(159,232,255,.08)';ctx.strokeStyle='rgba(159,232,255,'+(.45+.25*Math.sin(G.t*6))+')';ctx.lineWidth=Math.max(1.6*px1,1.2);ctx.beginPath();ctx.arc(x,y,r+16,0,6.283);ctx.fill();ctx.stroke()}
+  if(G.abil&&G.abil.act.boost>0&&p.owner===G.me){ctx.strokeStyle='rgba(94,227,139,.55)';ctx.lineWidth=Math.max(1.2*px1,1);ctx.setLineDash([2*px1*2,4*px1*2]);ctx.lineDashOffset=G.t*30;ctx.beginPath();ctx.arc(x,y,r+14,0,6.283);ctx.stroke();ctx.setLineDash([]);ctx.lineDashOffset=0}
+  if(G.aim==='rocket'&&p.owner!==G.me){ctx.strokeStyle='rgba(255,120,80,'+(.5+.4*Math.sin(G.t*8))+')';ctx.lineWidth=Math.max(1.6*px1,1.2);ctx.beginPath();ctx.arc(x,y,r+18,0,6.283);ctx.moveTo(x-r-26,y);ctx.lineTo(x-r-10,y);ctx.moveTo(x+r+10,y);ctx.lineTo(x+r+26,y);ctx.moveTo(x,y-r-26);ctx.lineTo(x,y-r-10);ctx.moveTo(x,y+r+10);ctx.lineTo(x,y+r+26);ctx.stroke()}
+  if(p.type==='fort'&&opts.fx){ctx.strokeStyle='rgba(200,215,235,.22)';ctx.lineWidth=px1*1.2;ctx.beginPath();for(let i=0;i<6;i++){const a=i*1.047+G.t*.2;ctx.lineTo(x+Math.cos(a)*(r+12),y+Math.sin(a)*(r+12))}ctx.closePath();ctx.stroke()}
   if(p.type==='ice'&&p.owner>=0&&opts.fx){ctx.strokeStyle='rgba(200,235,255,.14)';ctx.setLineDash([1.5*px1*2,6*px1*2]);ctx.lineWidth=px1*1.2;ctx.beginPath();ctx.arc(x,y,r+70,0,6.283);ctx.stroke();ctx.setLineDash([])}
   drawBody(ctx,p);
   const rr=r+6+2*px1,who=p.owner>=0?p.owner:p.claimer;
@@ -415,6 +533,7 @@ function drawPlanet(p,selP,hot){
   if(selP||hot){ctx.strokeStyle=hot?'#fff':'rgba(255,255,255,.8)';ctx.lineWidth=Math.max(1.4*px1,1.1);ctx.setLineDash([4*px1*1.5,5*px1*1.5]);ctx.lineDashOffset=-G.t*14;ctx.beginPath();ctx.arc(x,y,r+22,0,6.283);ctx.stroke();ctx.setLineDash([]);ctx.lineDashOffset=0}
   const txt=p.owner>=0?String(p.orbit):String(Math.ceil(p.cap-(p.claimer>=0?p.fill:0)));
   label(txt,x,y+.5,Math.max(r*.62,13*px1),p.owner>=0?'#fff':'rgba(255,255,255,.85)',700);
+  if(p.home&&p.owner>=0&&bossOf(p.owner)){const cy=y-r-20,w=11;ctx.fillStyle='#ffc94d';ctx.beginPath();ctx.moveTo(x-w,cy+5);ctx.lineTo(x-w,cy-4);ctx.lineTo(x-w/2,cy+1);ctx.lineTo(x,cy-7);ctx.lineTo(x+w/2,cy+1);ctx.lineTo(x+w,cy-4);ctx.lineTo(x+w,cy+5);ctx.closePath();ctx.fill();label(G.players[p.owner].name,x,cy-16,Math.max(10,11*px1),'#ffd98a',700)}
 }
 function drawTroop(t){
   const c=PCOL[t.o]||'#fff',{x,y}=t;
@@ -444,7 +563,15 @@ function draw(now){
   const selP=new Set();for(const t of G.troops)if(t.sel&&!t.dead&&t.st===0)selP.add(t.p);
   const hot=G.line?planetAtXY(G.line.x,G.line.y):null;
   for(const p of G.planets)drawPlanet(p,selP.has(p.id),hot===p&&G.line&&hot!==G.line.p);
-  for(const t of G.troops)if(!t.dead)drawTroop(t);
+  for(const t of G.troops)if(!t.dead&&(!G.fog||ally(t.o,G.me)||seen(t.x,t.y)))drawTroop(t);
+  if(G.arc){
+    for(const m of G.meteors){
+      if(m.warn>0){const q=1/s;ctx.strokeStyle='rgba(255,90,60,'+(.25+.35*Math.abs(Math.sin(m.warn*9)))+')';ctx.lineWidth=m.r*2;ctx.globalAlpha=.25;ctx.beginPath();ctx.moveTo(m.x0,m.y0);ctx.lineTo(m.x0+m.vx*12,m.y0+m.vy*12);ctx.stroke();ctx.globalAlpha=1;continue}
+      const g=ctx.createLinearGradient(m.x,m.y,m.x-m.vx*.5,m.y-m.vy*.5);g.addColorStop(0,'rgba(255,170,90,.8)');g.addColorStop(1,'rgba(255,80,40,0)');ctx.strokeStyle=g;ctx.lineWidth=m.r*1.4;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(m.x,m.y);ctx.lineTo(m.x-m.vx*.5,m.y-m.vy*.5);ctx.stroke();ctx.lineCap='butt';
+      const b=ctx.createRadialGradient(m.x-m.r*.3,m.y-m.r*.3,1,m.x,m.y,m.r);b.addColorStop(0,'#c9a58a');b.addColorStop(1,'#4a2f22');ctx.fillStyle=b;ctx.beginPath();ctx.arc(m.x,m.y,m.r,0,6.283);ctx.fill();
+    }
+    for(const r of G.rockets){ctx.strokeStyle='rgba(255,170,80,.8)';ctx.lineWidth=3;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(r.x,r.y);ctx.lineTo(r.x-(r.x-r.px)*6,r.y-(r.y-r.py)*6);ctx.stroke();ctx.lineCap='butt';ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(r.x,r.y,3.5,0,6.283);ctx.fill()}
+  }
   ctx.lineCap='round';
   for(const sh of G.shots){ctx.strokeStyle='rgba(255,110,30,.7)';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(sh.x,sh.y);ctx.lineTo(sh.x-(sh.x-sh.px)*4,sh.y-(sh.y-sh.py)*4);ctx.stroke();ctx.fillStyle='#ffe0a0';ctx.beginPath();ctx.arc(sh.x,sh.y,2,0,6.283);ctx.fill()}
   ctx.lineCap='butt';
@@ -478,12 +605,14 @@ export const previewAspect=(np,want)=>{const {WW,WH}=worldDims(np,want,390,760,f
 /* ---------- HUD-Daten ---------- */
 export function hudState(){
   if(!G)return null;
-  const teams=G.teamIds.map(tm=>({team:tm,pts:teamPoints(tm),col:G.teams?(tm===0?'#46c8ff':'#ff5d73'):PCOL[tm],name:G.teams?'Team '+(tm===0?'Blau':'Rot'):G.players[tm].name,alive:G.players.some(p=>p.team===tm&&p.alive),mine:G.me>=0&&G.players[G.me].team===tm}));
+  const tName=tm=>{const b=G.players.find(p=>p.team===tm&&p.boss);return b?b.boss.name:'Team '+(tm===0?'Blau':'Rot')};
+  const teams=G.teamIds.map(tm=>({team:tm,pts:teamPoints(tm),col:G.teams?(tm===0?'#46c8ff':'#ff5d73'):PCOL[tm],name:G.teams?tName(tm):G.players[tm].name,alive:G.players.some(p=>p.team===tm&&p.alive),mine:G.me>=0&&G.players[G.me].team===tm}));
   let sel=0;for(const t of G.troops)if(!t.dead&&t.sel)sel++;
   const hb=G.holdBy;
   return{t:G.t,target:G.target,total:G.total,teams,sel,hold:G.hold,holdBy:hb,holdT:G.holdT,holdMine:hb>=0&&G.me>=0&&G.players[G.me].team===hb,
-    holdName:hb<0?'':(G.teams?'Team '+(hb===0?'Blau':'Rot'):G.players[hb]?G.players[hb].name:''),holdCol:hb<0?'#fff':(G.teams?(hb===0?'#46c8ff':'#ff5d73'):PCOL[hb]),
-    online:G.role!=='local',meAlive:G.me>=0&&G.players[G.me].alive,map:MAPS[G.map].n,players:G.players.map(p=>({name:p.name,col:p.col,bot:p.bot,alive:p.alive,pts:points(p.id),team:p.team}))};
+    holdName:hb<0?'':(G.teams?tName(hb):G.players[hb]?G.players[hb].name:''),holdCol:hb<0?'#fff':(G.teams?(hb===0?'#46c8ff':'#ff5d73'):PCOL[hb]),
+    abil:G.abil.list.map(k=>({k,cd:G.abil.cd[k]||0,act:G.abil.act[k]||0,max:k==='boost'?40:k==='shield'?45:35})),aim:G.aim,limit:G.limit,arc:!!G.arc,
+    online:G.role!=='local',meAlive:G.me>=0&&G.players[G.me].alive,map:MAPS[G.map].n,players:G.players.map(p=>({name:p.name,col:p.col,bot:p.bot,alive:p.alive,pts:points(p.id),team:p.team,boss:p.boss?p.boss.name:null}))};
 }
 
 /* ---------- Eingabe ---------- */
@@ -558,6 +687,7 @@ function bindInput(){
       if(tp&&tp!==P.p)issue(G.troops.filter(t=>mine(t)&&t.st===0&&t.p===P.p.id),tp);
     }else if(m==='pending'){
       lastTap={t:performance.now(),x:e.clientX,y:e.clientY};
+      if(G.aim==='rocket'){if(P.p&&!SPECIAL(P.p.type)&&P.p.owner!==G.me)fireRocket(P.p);else{G.aim=null;H.onHint('aimCancel')}hud();return}
       const sel=G.troops.filter(t=>mine(t)&&t.sel);
       if(P.p){if(sel.length)issue(sel,P.p);else if(P.p.owner===G.me){selectPlanet(P.p);H.onHint('tapPlanet')}}
       else if(sel.length){const w=P.w;tapTimer=setTimeout(()=>{tapTimer=null;if(live())issue(G.troops.filter(t=>mine(t)&&t.sel),null,w)},300)}
