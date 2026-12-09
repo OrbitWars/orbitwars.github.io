@@ -11,7 +11,8 @@ let sb=null;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store={get(k,d=null){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
-const settings=Object.assign({bots:3,diff:1,planets:30,hold:15,map:0,mode:'training'},store.get('orbit.settings',{}));
+const settings=Object.assign({bots:3,diff:1,planets:30,hold:60,map:0,mode:'training'},store.get('orbit.settings',{}));
+if(!settings.h60){settings.hold=60;settings.h60=1;store.set('orbit.settings',settings)}
 const prefs=Object.assign({vib:true,fx:true},store.get('orbit.prefs',{}));
 E.opts.vib=prefs.vib;E.opts.fx=prefs.fx;
 const saveSet=()=>store.set('orbit.settings',settings);
@@ -156,7 +157,7 @@ function openSettingsSheet(){
     <div class="opt"><span>Gegner (Bots)</span><div class="step"><button data-st="-1">−</button><output id="sBots">${settings.bots}</output><button data-st="1">+</button></div></div>
     <div class="opt"><span>Schwierigkeit</span>${segHTML('diff',[0,1,2],['Leicht','Mittel','Schwer'],settings.diff)}</div>
     <div class="opt"><span>Planeten</span>${segHTML('planets',[30,45,60,80],['30','45','60','80'],settings.planets)}</div>
-    <div class="opt"><span>Haltezeit</span>${segHTML('hold',[0,10,15,30],['0 s','10 s','15 s','30 s'],settings.hold)}</div>
+    <div class="opt"><span>Haltezeit</span>${segHTML('hold',[15,30,60,90],['15 s','30 s','60 s','90 s'],settings.hold)}</div>
    </div><button class="big" id="sOk">Fertig</button>`,b=>{
     b.querySelectorAll('.seg').forEach(s=>s.onclick=e=>{const x=e.target.closest('button');if(!x)return;settings[s.dataset.k]=+x.dataset.v;s.querySelectorAll('button').forEach(y=>y.classList.toggle('on',y===x));saveSet();renderMapCard()});
     b.querySelectorAll('[data-st]').forEach(x=>x.onclick=()=>{settings.bots=Math.max(1,Math.min(9,settings.bots+ +x.dataset.st));b.querySelector('#sBots').textContent=settings.bots;saveSet();renderMapCard()});
@@ -564,7 +565,7 @@ function openLevelAfter(d){if(d.intro.length||d.boss){showMenu();goTab('arcade')
 
 /* ---------- Online: Lobby ---------- */
 const QUICK={quick:{max:6,wait:25,label:'Schnelles Spiel'},teams:{max:6,wait:30,label:'Team 3 gegen 3'},ranked:{max:2,wait:0,label:'Ranked 1 gegen 1'},private:{max:10,wait:0,label:'Privater Raum'}};
-const defaultRoomSettings=mode=>mode==='private'?{map:settings.map,planets:settings.planets,hold:settings.hold,diff:settings.diff,bots:Math.min(settings.bots,9),stake:1000}:{map:-1,planets:30,hold:15,diff:1,bots:0};
+const defaultRoomSettings=mode=>mode==='private'?{map:settings.map,planets:settings.planets,hold:settings.hold,diff:settings.diff,bots:Math.min(settings.bots,9),stake:1000}:{map:-1,planets:30,hold:60,diff:1,bots:0};
 
 async function quickMatch(mode){
   if(net)leaveRoom();
@@ -697,10 +698,10 @@ function renderLobby(){
     <div class="opt"><span>Karte</span><select class="selbox" id="lsMap" ${host?'':'disabled'}>${mapOpts}</select></div>
     <div class="opt"><span>Bots dazu</span><div class="step" ${host?'':'style="pointer-events:none;opacity:.8"'}><button data-ls="-1">−</button><output>${S.bots|0}</output><button data-ls="1">+</button></div></div>
     <div class="opt"><span>Planeten</span>${segHTML('planets',[30,45,60,80],['30','45','60','80'],S.planets).replace('class="seg"',`class="seg" ${host?'':'aria-disabled="true"'}`)}</div>
-    <div class="opt"><span>Haltezeit</span>${segHTML('hold',[0,10,15,30],['0','10','15','30 s'],S.hold).replace('class="seg"',`class="seg" ${host?'':'aria-disabled="true"'}`)}</div>
+    <div class="opt"><span>Haltezeit</span>${segHTML('hold',[15,30,60,90],['15','30','60','90 s'],S.hold).replace('class="seg"',`class="seg" ${host?'':'aria-disabled="true"'}`)}</div>
     <div class="opt"><span>Bot-Stärke</span>${segHTML('diff',[0,1,2],['Leicht','Mittel','Schwer'],S.diff).replace('class="seg"',`class="seg" ${host?'':'aria-disabled="true"'}`)}</div>
     ${host?`<label class="tog"><span>In Lobby-Liste anzeigen</span><input type="checkbox" id="lsPub" ${r.is_public?'checked':''}><i></i></label>`:''}
-  </div>`:`<h3>Regeln</h3><p class="gpot">${GICO}Einsatz <b>1.000 Gala</b> · Gewinner bekommt den Pott</p><p style="margin:0;color:var(--mut);font-size:14px">${r.mode==='ranked'?'1 gegen 1, zufällige Karte, 30 Planeten, 15 s Haltezeit. Sieg +30 🏆, Niederlage −20.':r.mode==='teams'?'3 gegen 3 auf einer zufälligen Karte. Freie Plätze übernehmen Bots. Ihr gewinnt gemeinsam.':'Bis zu 6 Spieler, zufällige Karte, 30 Planeten. Freie Plätze übernehmen Bots.'}</p>`;
+  </div>`:`<h3>Regeln</h3><p class="gpot">${GICO}Einsatz <b>1.000 Gala</b> · Gewinner bekommt den Pott</p><p style="margin:0;color:var(--mut);font-size:14px">${r.mode==='ranked'?'1 gegen 1, zufällige Karte, 30 Planeten, 60 s Haltezeit. Sieg +30 🏆, Niederlage −20.':r.mode==='teams'?'3 gegen 3 auf einer zufälligen Karte. Freie Plätze übernehmen Bots. Ihr gewinnt gemeinsam.':'Bis zu 6 Spieler, zufällige Karte, 30 Planeten. Freie Plätze übernehmen Bots.'}</p>`;
   if(host){
     const push=()=>{saveRoomSettings();renderLobby()};
     $('lsMap').onchange=e=>{S.map=+e.target.value;push()};
@@ -762,7 +763,7 @@ async function hostStart(){
   if(players.length<2)players.push({name:'Bot Rot',bot:true,team:1});
   const mi=S.map>=0?S.map:Math.floor(Math.random()*E.MAPS.length);
   const {WW,WH}=E.worldDims(players.length,S.planets||30,cvW(),cvH(),false);
-  const cfg={map:mi,planets:S.planets||30,hold:S.hold??15,diff:S.diff??1,teams:r.mode==='teams',mode:r.mode,WW,WH,players,pot};
+  const cfg={map:mi,planets:S.planets||30,hold:S.hold??60,diff:S.diff??1,teams:r.mode==='teams',mode:r.mode,WW,WH,players,pot};
   net.cfg=cfg;net.started=true;gameKind='online';rememberPlayers(players);
   net.ch.send({type:'broadcast',event:'start',payload:cfg});
   rpc('update_room',{p_code:net.code,p_status:'playing',p_count:humans.length,p_settings:null,p_public:null}).catch(()=>{});

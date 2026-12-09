@@ -3,43 +3,43 @@ const NAMES=['Zorax','Nyra','Kalon','Mira','Drax','Sola','Tyr','Orin','Vela','Rh
 
 export const CHAPTERS=[
  {n:'Erste Schritte',d:'Lerne die Grundlagen gegen schwache Gegner.',col:'#62d2ff',
-  maps:[0,7,1,5,17,6,15,8,10,0],bots:[1,1,1,1,2,1,2,2,2,1],pl:[10,12,14,14,16,16,18,18,20,18],diff:[0,0,0,0,0,0,0,1,1,1],hold:10,
+  maps:[0,7,1,5,17,6,15,8,10,0],bots:[1,1,1,1,2,1,2,2,2,1],pl:[10,12,14,14,16,16,18,18,20,18],diff:[0,0,0,0,0,0,0,1,1,1],hold:60,
   types:{rock:50,gas:30,crystal:20},
   boss:{name:'Kommandant Krell',ab:['wave'],wave:30,start:22,d:'Schickt alle 30 Sekunden eine Angriffswelle auf deinen stärksten Planeten.'}},
  {n:'Feuer und Eis',d:'Feuer trifft doppelt, Eis hält doppelt und bremst Gegner.',col:'#ff8f4d',
-  maps:[12,13,3,0,9,12,13,2,5,3],bots:[2,2,2,3,1,2,3,3,3,1],pl:[16,18,18,20,20,22,22,24,24,22],diff:[0,0,1,0,1,1,1,1,1,1],hold:12,
+  maps:[12,13,3,0,9,12,13,2,5,3],bots:[2,2,2,3,1,2,3,3,3,1],pl:[16,18,18,20,20,22,22,24,24,22],diff:[0,0,1,0,1,1,1,1,1,1],hold:60,
   types:{fire:40,ice:40,rock:20},intro:['fire','ice'],
   boss:{name:'Pyra',ab:['pyro'],start:24,home:'fire',d:'Alle ihre Truppen schießen Feuerbälle.'}},
  {n:'Kristallfieber',d:'Kristalle zählen doppelt – wer sie hält, gewinnt.',col:'#a8fff0',
-  maps:[11,16,1,11,4,19,11,14,16,11],bots:[2,2,3,3,2,3,3,4,4,2],pl:[20,22,22,24,24,26,26,28,28,26],diff:[1,1,1,1,1,1,1,1,2,1],hold:12,
+  maps:[11,16,1,11,4,19,11,14,16,11],bots:[2,2,3,3,2,3,3,4,4,2],pl:[20,22,22,24,24,26,26,28,28,26],diff:[1,1,1,1,1,1,1,1,2,1],hold:60,
   types:{crystal:45,rock:25,gas:30},intro:['crystal'],
   boss:{name:'Kristallwächter',ab:['shield'],start:26,home:'crystal',d:'Seine Planeten erleiden zeitweise nur halben Schaden.'}},
  {n:'Im Nebel',d:'Du siehst nur, was in der Nähe deiner Planeten liegt.',col:'#a07bff',fog:1,
-  maps:[0,6,10,17,2,15,8,6,0,10],bots:[2,2,3,3,1,3,4,4,4,2],pl:[20,22,24,24,26,26,28,28,30,28],diff:[1,1,1,1,1,1,2,1,2,1],hold:15,
+  maps:[0,6,10,17,2,15,8,6,0,10],bots:[2,2,3,3,1,3,4,4,4,2],pl:[20,22,24,24,26,26,28,28,30,28],diff:[1,1,1,1,1,1,2,1,2,1],hold:60,
   intro:['fog'],
   boss:{name:'Schattenfürst',ab:['swarm'],start:26,d:'Produziert fast doppelt so schnell – versteckt im Nebel.'}},
  {n:'Schwarze Löcher',d:'Schwarze Löcher verschlingen alles, was zu nah vorbeifliegt.',col:'#b48cff',holes:[1,1,2,1,2,2,2,3,3,2],
-  maps:[0,1,16,5,3,19,10,0,16,1],bots:[2,3,3,3,1,3,4,4,5,2],pl:[22,24,24,26,26,28,28,30,30,30],diff:[1,1,1,1,1,1,2,2,2,1],hold:15,
+  maps:[0,1,16,5,3,19,10,0,16,1],bots:[2,3,3,3,1,3,4,4,5,2],pl:[22,24,24,26,26,28,28,30,30,30],diff:[1,1,1,1,1,1,2,2,2,1],hold:60,
   intro:['hole'],
   boss:{name:'Gravitor',ab:['titan'],start:26,d:'Seine Truppen halten doppelt so viel aus.'}},
  {n:'Festungen',d:'Gepanzerte Planeten – nur halber Schaden bei Angriffen.',col:'#d4dbe6',forts:[3,3,4,4,5,5,6,6,7,6],
-  maps:[7,15,5,18,7,9,15,18,6,7],bots:[3,3,3,4,2,4,4,4,5,2],pl:[24,26,26,28,28,30,30,32,32,30],diff:[1,1,1,2,1,1,2,2,2,1],hold:15,
+  maps:[7,15,5,18,7,9,15,18,6,7],bots:[3,3,3,4,2,4,4,4,5,2],pl:[24,26,26,28,28,30,30,32,32,30],diff:[1,1,1,2,1,1,2,2,2,1],hold:60,
   intro:['fort'],
   boss:{name:'Bastion',ab:['shield','titan'],start:28,home:'fort',d:'Gepanzerte Festung, zähe Truppen, zeitweise Schutzschild.'}},
  {n:'Wurmlöcher',d:'Wurmlöcher verbinden zwei Orte – nutze die Abkürzung.',col:'#7cf2ff',worms:[1,1,1,2,2,2,2,3,3,2],
-  maps:[17,0,4,3,17,19,6,0,4,17],bots:[3,3,3,4,2,4,4,5,5,2],pl:[26,28,28,30,30,32,32,34,34,32],diff:[1,1,2,1,1,2,2,2,2,1],hold:15,
+  maps:[17,0,4,3,17,19,6,0,4,17],bots:[3,3,3,4,2,4,4,5,5,2],pl:[26,28,28,30,30,32,32,34,34,32],diff:[1,1,2,1,1,2,2,2,2,1],hold:60,
   intro:['worm'],
   boss:{name:'Warp-Hexe',ab:['wave','swarm'],wave:22,start:28,d:'Schnelle Produktion und Angriffswellen alle 22 Sekunden.'}},
  {n:'Meteoritensturm',d:'Meteoriten rasen über die Karte – roter Streifen heißt: weg da!',col:'#ff5d73',met:[14,13,12,12,11,10,10,9,8,10],
-  maps:[4,9,0,8,4,12,13,9,0,4],bots:[3,3,4,4,2,4,5,5,5,2],pl:[26,28,28,30,30,32,32,34,36,32],diff:[1,1,1,2,1,2,2,2,2,1],hold:15,
+  maps:[4,9,0,8,4,12,13,9,0,4],bots:[3,3,4,4,2,4,5,5,5,2],pl:[26,28,28,30,30,32,32,34,36,32],diff:[1,1,1,2,1,2,2,2,2,1],hold:60,
   intro:['meteor'],
   boss:{name:'Sturmkönig',ab:['frost','wave'],wave:26,start:28,home:'ice',d:'Bremst deine Truppen an allen seinen Planeten und greift in Wellen an.'}},
- {n:'Gegen die Uhr',d:'Gewinne, bevor die Zeit abläuft.',col:'#ffb547',limit:[300,280,270,260,250,240,220,210,200,240],
-  maps:[0,2,14,11,5,16,19,2,14,0],bots:[2,3,3,3,1,4,4,4,5,2],pl:[22,24,26,26,26,28,28,30,30,28],diff:[1,1,1,2,1,2,2,2,2,1],hold:12,
+ {n:'Gegen die Uhr',d:'Gewinne, bevor die Zeit abläuft.',col:'#ffb547',limit:[360,340,330,320,310,300,280,270,260,300],
+  maps:[0,2,14,11,5,16,19,2,14,0],bots:[2,3,3,3,1,4,4,4,5,2],pl:[22,24,26,26,26,28,28,30,30,28],diff:[1,1,1,2,1,2,2,2,2,1],hold:60,
   intro:['limit'],
   boss:{name:'Chronos',ab:['swarm','pyro'],start:30,home:'sun',d:'Produziert rasend schnell und schießt mit Feuer – und die Uhr tickt.'}},
  {n:'Galaxiekrieg',d:'Alles auf einmal. Nur die Besten erobern die Galaxie.',col:'#ffc94d',
-  maps:[19,3,0,16,10,17,4,9,19,0],bots:[4,5,5,6,3,6,7,7,8,3],pl:[36,40,42,44,46,48,52,56,60,50],diff:[2,2,2,2,2,2,2,2,2,2],hold:15,mix:1,
+  maps:[19,3,0,16,10,17,4,9,19,0],bots:[4,5,5,6,3,6,7,7,8,3],pl:[36,40,42,44,46,48,52,56,60,50],diff:[2,2,2,2,2,2,2,2,2,2],hold:60,mix:1,
   boss:{name:'Imperator Vex',ab:['wave','titan','swarm','shield'],wave:25,start:34,home:'sun',d:'Der Herrscher der Galaxie. Alle Fähigkeiten auf einmal.'}}
 ];
 
@@ -86,12 +86,12 @@ export function dayKey(d=new Date()){const s=d.toLocaleDateString('sv-SE',{timeZ
 export function daily(key=dayKey()){
   const num=+key.replace(/-/g,''),r=mul(num);
   const pick=a=>a[Math.floor(r()*a.length)];
-  const rules=[['fog',1],['holes',2],['forts',5],['worms',2],['meteors',10],['limit',240]].sort(()=>r()-.5).slice(0,2);
+  const rules=[['fog',1],['holes',2],['forts',5],['worms',2],['meteors',10],['limit',300]].sort(()=>r()-.5).slice(0,2);
   const arc={abil:['boost','shield','rocket'],types:pick([{fire:40,ice:40,rock:20},{crystal:45,gas:30,rock:25},{gas:50,fire:30,ice:20},null])||undefined};
   for(const [k,v] of rules)arc[k]=v;
   const nb=3+Math.floor(r()*3),bots=[];for(let k=0;k<nb;k++)bots.push({name:NAMES[(num+k)%NAMES.length],team:k+1});
   const bossDay=r()<.35;
   if(bossDay){const B=CHAPTERS[Math.floor(r()*10)].boss;bots.unshift({name:B.name,team:nb+1,boss:{...B}})}
-  return{daily:key,map:Math.floor(r()*20),planets:28+Math.floor(r()*12),hold:15,diff:2,bots,teams:false,arc,seed:num%100000,intro:[],
+  return{daily:key,map:Math.floor(r()*20),planets:28+Math.floor(r()*12),hold:60,diff:2,bots,teams:false,arc,seed:num%100000,intro:[],
     goal:(bossDay?'Boss-Tag! ':'')+rules.map(([k])=>INTRO[k==='meteors'?'meteor':k==='holes'?'hole':k==='forts'?'fort':k==='worms'?'worm':k][0]).join(' + ')};
 }
