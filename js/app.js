@@ -67,6 +67,7 @@ let started=false;
 function afterAuth(){
   if(started||!me)return;started=true;
   renderMe();startPresence();loadFriends();arcSync();
+  rpc('refund_stale').then(n=>{if(n>0){refreshMe();notify('Ein abgebrochenes Spiel wurde erstattet – dein Einsatz ist zurück.',null,null,5000)}}).catch(()=>{});
   setInterval(()=>{rpc('touch').catch(()=>{})},60000);
   const code=new URLSearchParams(location.search).get('r');
   if(code)enterRoom(code);
@@ -76,7 +77,7 @@ function renderMe(){
   if(!me)return;
   avatarStyle($('avB'),me.avatar_color,me.username,me.emblem);avatarStyle($('bigAv'),me.avatar_color,me.username,me.emblem);
   $('pName').textContent=me.username;$('pLv').textContent='LV '+me.level;$('pXp').style.width=(me.xp%100)+'%';
-  $('pTrN').textContent=me.trophies;
+  $('pTrN').textContent=me.trophies;renderGala();
   const L=league(me.trophies);$('league').textContent=L[1]+'-Liga';$('league').style.color=L[2];
   if(document.activeElement!==$('nameIn'))$('nameIn').value=me.username;
   $('colors').innerHTML=AVCOL.map(c=>`<button style="background:${c}" data-c="${c}" class="${c===me.avatar_color?'on':''}" aria-label="Farbe"></button>`).join('');
@@ -363,11 +364,20 @@ async function onEnd(r){
   const win=r.won,col=win?'#46c8ff':'#ff5d73';
   const m=Math.floor(r.t/60),s=Math.floor(r.t%60);
   const online=gameKind==='online';
+  const potCfg=online&&net&&net.cfg&&net.cfg.pot,paid=!!(net&&net.paid),gB=net&&net.gBefore!=null?net.gBefore:(me?me.gala|0:0),isHost=!!(net&&net.isHost);
+  const galaP=potCfg&&me?(async()=>{
+    try{
+      if(isHost){const w=G.players.filter(p=>p.team===r.winTeam&&p.uid&&!p.bot).map(p=>p.uid);await rpc('settle_pot',{p_pot:potCfg.id,p_winners:w});await refreshMe()}
+      else{const mid=paid?gB-potCfg.stake:gB;for(let i=0;i<6;i++){await new Promise(z=>setTimeout(z,1500));await refreshMe();if((me.gala|0)!==mid)break}}
+    }catch(e){}
+    return{d:(me.gala|0)-gB,paid,pot:potCfg.stake*potCfg.n};
+  })():null;
   setTimeout(()=>{
     sheetLocked=true;
     openSheet(`<div class="endt"><svg class="endbadge" viewBox="0 0 84 84"><circle cx="42" cy="42" r="38" fill="${col}" opacity=".14"/><circle cx="42" cy="42" r="26" fill="${col}" opacity=".9"/><ellipse cx="42" cy="42" rx="40" ry="13" fill="none" stroke="${col}" stroke-width="2.5" transform="rotate(-20 42 42)"/>${win?'<path d="M30 43l8 8 16-17" fill="none" stroke="#06202c" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>':'<path d="M33 33l18 18M51 33L33 51" stroke="#fff" stroke-width="5" stroke-linecap="round"/>'}</svg>
       <h2>${win?'Sieg!':'Niederlage'}</h2><p>${win?(r.teams?'Dein Team hat die Galaxie erobert.':'Die Galaxie gehört dir.'):(r.winners.length?esc(r.winners.join(', '))+' '+(r.winners.length>1?'haben':'hat')+' gewonnen.':'Niemand hat überlebt.')}</p>
       ${delta!=null?`<div class="delta ${delta>0?'up':'dn'}">${TROPHY.replace('<svg','<svg width="18" height="18"')}${delta>0?'+':''}${delta}</div>`:''}
+      ${galaP?`<div class="gdelta" id="eGala"><span class="spin"></span>Pott wird ausgezahlt …</div>`:''}
       <div class="sg"><div><b>${m}:${String(s).padStart(2,'0')}</b><span>Spielzeit</span></div><div><b>${r.st.cap}</b><span>Eroberungen</span></div><div><b>${r.st.peak}</b><span>max. Flotte</span></div></div>
       ${after?`<div class="xpend"><div class="xph"><span>Level <b id="eLv">${before?before.level:after.level}</b></span><span>${win?'+20':'+5'} XP</span></div><div class="xpt"><i id="eXp" style="width:${before?before.xp%100:0}%"></i></div></div>`:''}</div>
       ${online&&net&&net.room&&net.room.mode==='private'?'<button class="big" id="eLobby">Zurück zur Lobby</button>':`<button class="big gold" id="eAgain">Nochmal</button>`}
@@ -376,6 +386,11 @@ async function onEnd(r){
       if(ag)ag.onclick=()=>{sheetLocked=false;closeSheet();if(online){leaveRoom();quickMatch(r.mode)}else startTraining()};
       if(lb)lb.onclick=()=>{sheetLocked=false;closeSheet();backToLobby()};
       b.querySelector('#eMenu').onclick=()=>{sheetLocked=false;closeSheet();if(online)leaveRoom();showMenu()};
+      if(galaP)galaP.then(g=>{const el=b.querySelector('#eGala');if(!el)return;
+        if(!g.paid){el.innerHTML=`${GICO}<span>Ohne Einsatz gespielt</span>`;return}
+        el.className='gdelta '+(g.d>0?'up':g.d<0?'dn':'');
+        el.innerHTML=`${GICO}<b>${g.d>0?'+':''}${fmtG(g.d)}</b><span>${g.d>0?'Pott gewonnen!':g.d<0?'Einsatz verloren':'Einsatz zurück'}</span>`;
+        if(g.d>0)sfx.levelup();});
       if(after&&before){setTimeout(()=>{const x=b.querySelector('#eXp');if(!x)return;
         if(after.level>before.level){x.style.width='100%';setTimeout(()=>{b.querySelector('#eLv').textContent=after.level;x.style.transition='none';x.style.width='0%';requestAnimationFrame(()=>{x.style.transition='';x.style.width=(after.xp%100)+'%'});sfx.levelup();notify('Level '+after.level+' erreicht! 🎖️',null,null,3000)},700)}
         else x.style.width=(after.xp%100)+'%'},450)}
@@ -383,6 +398,27 @@ async function onEnd(r){
     win?sfx.win():sfx.lose();
   },700);
 }
+
+/* ---------- Gala Credits ---------- */
+const fmtG=n=>Number(n||0).toLocaleString('de-DE');
+const GICO='<svg viewBox="0 0 20 20" class="gico"><circle cx="10" cy="10" r="7" fill="url(#gg)"/><ellipse cx="10" cy="10" rx="9.4" ry="3" fill="none" stroke="#ffe39a" stroke-width="1.1" transform="rotate(-24 10 10)" opacity=".9"/><path d="M12.4 7.6a3.1 3.1 0 1 0 .3 3.4h-2.4" fill="none" stroke="#6b3f05" stroke-width="1.5" stroke-linecap="round"/></svg>';
+const galaFree=()=>!!me&&(me.gala_day?String(me.gala_day).slice(0,10):null)!==dayKey();
+const STAKE_PUBLIC=1000,STAKES=[0,100,500,1000,5000];
+function renderGala(){if(!me)return;$('pGalaN').textContent=fmtG(me.gala);$('galaBadge').hidden=!galaFree()}
+function galaSheet(){
+  if(!me)return;
+  openSheet(`<div class="gsh"><div class="gbig">${GICO}</div><small>Dein Guthaben</small><h2>${fmtG(me.gala)} <span>Gala</span></h2></div>
+    <button class="big ${galaFree()?'gold2':'sec'}" id="gClaim" ${galaFree()?'':'disabled'}>${galaFree()?'Tägliche Belohnung: +1.000 abholen':'Belohnung abgeholt – morgen wieder'}</button>
+    <div class="card glass gcard"><h3>So funktioniert's</h3><ol class="how">
+      <li><b>Einsatz</b> – In Online-Spielen zahlt jeder Spieler den Einsatz in den Pott: 1.000 Gala im Schnellen Spiel, Team und Ranked, im eigenen Raum legt der Host den Einsatz fest.</li>
+      <li><b>Gewinner bekommt alles</b> – Wer gewinnt, kassiert den kompletten Pott. Im Team wird er unter den Gewinnern geteilt.</li>
+      <li><b>Bots zahlen nichts</b> – Gewinnt ein Bot, bekommt jeder seinen Einsatz zurück.</li>
+      <li><b>Nachschub</b> – Jeden Tag gibt es 1.000 Gala gratis.</li></ol>
+      <p class="gnote">Gala Credits sind reines Spielgeld. Man kann sie nicht kaufen und nicht auszahlen.</p></div>`,b=>{
+    b.querySelector('#gClaim').onclick=async e=>{if(!galaFree())return;e.target.disabled=true;try{me=await rpc('claim_gala');renderMe();sfx.levelup();notify('+1.000 Gala abgeholt!',null,null,2500);closeSheet()}catch(err){e.target.disabled=false;notify(errMsg(err))}};
+  });
+}
+$('pGala').onclick=galaSheet;
 
 /* ---------- Arcade ---------- */
 const arc=Object.assign({lvl:0,daily:null,streak:0,seen:{}},store.get('orbit.arc',{}));
@@ -519,10 +555,11 @@ function openLevelAfter(d){if(d.intro.length||d.boss){showMenu();goTab('arcade')
 
 /* ---------- Online: Lobby ---------- */
 const QUICK={quick:{max:6,wait:25,label:'Schnelles Spiel'},teams:{max:6,wait:30,label:'Team 3 gegen 3'},ranked:{max:2,wait:0,label:'Ranked 1 gegen 1'},private:{max:10,wait:0,label:'Privater Raum'}};
-const defaultRoomSettings=mode=>mode==='private'?{map:settings.map,planets:settings.planets,hold:settings.hold,diff:settings.diff,bots:Math.min(settings.bots,9)}:{map:-1,planets:30,hold:15,diff:1,bots:0};
+const defaultRoomSettings=mode=>mode==='private'?{map:settings.map,planets:settings.planets,hold:settings.hold,diff:settings.diff,bots:Math.min(settings.bots,9),stake:1000}:{map:-1,planets:30,hold:15,diff:1,bots:0};
 
 async function quickMatch(mode){
   if(net)leaveRoom();
+  if(me&&(me.gala|0)<STAKE_PUBLIC){notify('Du brauchst 1.000 Gala für ein Online-Spiel.'+(galaFree()?' Hol dir deine tägliche Belohnung!':' Morgen gibt es neue Gala gratis – bis dahin: Arcade oder eigener Raum ohne Einsatz.'),galaFree()?'Abholen':null,galaSheet,6000);return}
   notify('<span class="spin"></span>Suche Spiel …',null,null,3000);
   try{
     const since=new Date(Date.now()-90e3).toISOString();
@@ -570,7 +607,7 @@ async function enterRoom(code){
   ch.on('broadcast',{event:'emote'},({payload})=>{if(payload&&EMOTES.includes(payload.e))E.showEmote(payload.slot,payload.e)});
   ch.on('broadcast',{event:'lobby'},()=>{if(!net.isHost)backToLobby(true)});
   ch.on('broadcast',{event:'close'},()=>{if(!net.isHost){notify('Der Host hat den Raum geschlossen.');leaveRoom();showMenu()}});
-  ch.subscribe(st=>{if(st==='SUBSCRIBED')ch.track({id:me.id,n:me.username,c:me.avatar_color,e:me.emblem,tr:me.trophies,at:Date.now()})});
+  ch.subscribe(st=>{if(st==='SUBSCRIBED')ch.track({id:me.id,n:me.username,c:me.avatar_color,e:me.emblem,tr:me.trophies,g:me.gala|0,at:Date.now()})});
   if(room.status==='playing'&&!isHost){notify('<span class="spin"></span>Spiel läuft – verbinde neu …',null,null,4000)}
   showLobby();
   if(isHost){
@@ -639,7 +676,7 @@ function renderLobby(){
   $('lTitle').textContent=q.label;
   $('lCode').textContent=net.code;
   const teams=r.mode==='teams';
-  const slots=net.members.slice(0,q.max).map((m,i)=>`<div class="slot${teams?' t'+(i%2):''}" data-pid="${esc(m.id)}"><div class="av" style="--c:${avStyle(m.c)}">${emb(m.e)}</div><div class="nm"><b>${esc(m.n)}${m.id===me.id?' (du)':''}</b><small>${m.id===r.host_id?'Host · ':''}${TROPHY.replace('<svg','<svg width="11" height="11" style="vertical-align:-1px"')} ${m.tr|0}</small></div></div>`);
+  const slots=net.members.slice(0,q.max).map((m,i)=>`<div class="slot${teams?' t'+(i%2):''}" data-pid="${esc(m.id)}"><div class="av" style="--c:${avStyle(m.c)}">${emb(m.e)}</div><div class="nm"><b>${esc(m.n)}${m.id===me.id?' (du)':''}</b><small>${m.id===r.host_id?'Host · ':''}${TROPHY.replace('<svg','<svg width="11" height="11" style="vertical-align:-1px"')} ${m.tr|0} · <span class="${(m.g|0)<roomStake()?'glow':''}">${fmtG(m.g)} Gala</span></small></div></div>`);
   const free=Math.max(0,(r.mode==='private'?Math.min(10,net.members.length+ (S.bots|0)):q.max)-net.members.length);
   for(let i=0;i<Math.min(free,8);i++)slots.push(`<div class="slot emptys">${r.mode==='ranked'?'Warte auf Gegner …':r.mode==='private'?'Bot':'Frei – sonst Bot'}</div>`);
   $('slots').innerHTML=slots.join('');
@@ -647,13 +684,14 @@ function renderLobby(){
   const host=net.isHost&&r.mode==='private';
   const mapOpts=[-1].concat(E.MAPS.map((_,i)=>i)).map(i=>`<option value="${i}" ${i===S.map?'selected':''}>${i<0?'Zufällig':(i+1)+'. '+E.MAPS[i].n}</option>`).join('');
   $('lSet').innerHTML=r.mode==='private'?`<h3>Einstellungen${host?'':' <small style="color:var(--mut);font:500 12px Inter">(legt der Host fest)</small>'}</h3><div class="lset">
+    <div class="opt"><span>Einsatz</span>${segHTML('stake',STAKES,['0','100','500','1.000','5.000'],roomStake()).replace('class="seg"',`class="seg" ${host?'':'aria-disabled="true"'}`)}</div>
     <div class="opt"><span>Karte</span><select class="selbox" id="lsMap" ${host?'':'disabled'}>${mapOpts}</select></div>
     <div class="opt"><span>Bots dazu</span><div class="step" ${host?'':'style="pointer-events:none;opacity:.8"'}><button data-ls="-1">−</button><output>${S.bots|0}</output><button data-ls="1">+</button></div></div>
     <div class="opt"><span>Planeten</span>${segHTML('planets',[30,45,60,80],['30','45','60','80'],S.planets).replace('class="seg"',`class="seg" ${host?'':'aria-disabled="true"'}`)}</div>
     <div class="opt"><span>Haltezeit</span>${segHTML('hold',[0,10,15,30],['0','10','15','30 s'],S.hold).replace('class="seg"',`class="seg" ${host?'':'aria-disabled="true"'}`)}</div>
     <div class="opt"><span>Bot-Stärke</span>${segHTML('diff',[0,1,2],['Leicht','Mittel','Schwer'],S.diff).replace('class="seg"',`class="seg" ${host?'':'aria-disabled="true"'}`)}</div>
     ${host?`<label class="tog"><span>In Lobby-Liste anzeigen</span><input type="checkbox" id="lsPub" ${r.is_public?'checked':''}><i></i></label>`:''}
-  </div>`:`<h3>Regeln</h3><p style="margin:0;color:var(--mut);font-size:14px">${r.mode==='ranked'?'1 gegen 1, zufällige Karte, 30 Planeten, 15 s Haltezeit. Sieg +30 🏆, Niederlage −20.':r.mode==='teams'?'3 gegen 3 auf einer zufälligen Karte. Freie Plätze übernehmen Bots. Ihr gewinnt gemeinsam.':'Bis zu 6 Spieler, zufällige Karte, 30 Planeten. Freie Plätze übernehmen Bots.'}</p>`;
+  </div>`:`<h3>Regeln</h3><p class="gpot">${GICO}Einsatz <b>1.000 Gala</b> · Gewinner bekommt den Pott</p><p style="margin:0;color:var(--mut);font-size:14px">${r.mode==='ranked'?'1 gegen 1, zufällige Karte, 30 Planeten, 15 s Haltezeit. Sieg +30 🏆, Niederlage −20.':r.mode==='teams'?'3 gegen 3 auf einer zufälligen Karte. Freie Plätze übernehmen Bots. Ihr gewinnt gemeinsam.':'Bis zu 6 Spieler, zufällige Karte, 30 Planeten. Freie Plätze übernehmen Bots.'}</p>`;
   if(host){
     const push=()=>{saveRoomSettings();renderLobby()};
     $('lsMap').onchange=e=>{S.map=+e.target.value;push()};
@@ -665,12 +703,14 @@ function renderLobby(){
   $('inviteB').hidden=r.mode==='ranked';
   renderLobbyStatus();
 }
+function roomStake(){if(!net)return 0;if(net.room.mode!=='private')return STAKE_PUBLIC;const v=net.settings.stake;return STAKES.includes(v)?v:1000}
 function saveRoomSettings(){if(!net||!net.isHost)return;net.ch.send({type:'broadcast',event:'lset',payload:net.settings});rpc('update_room',{p_code:net.code,p_status:null,p_count:null,p_settings:net.settings,p_public:null}).catch(()=>{})}
 function renderLobbyStatus(){
   if(!net)return;
   const r=net.room,n=net.members.length,left=net.countEnd?Math.max(0,Math.ceil((net.countEnd-Date.now())/1000)):0,el=$('lStatus');
   if(r.status==='playing'&&!net.isHost&&!net.started){el.innerHTML='<span class="spin"></span>Spiel läuft gerade<small>Wenn du dabei warst, steigst du gleich wieder ein.</small>';return}
-  if(r.mode==='private')el.innerHTML=net.isHost?`${n} ${n===1?'Spieler':'Spieler'} im Raum<small>Teile den Code oder Link – dann „Starten“.</small>`:`<span class="spin"></span>Warte auf den Host<small>${esc(r.host_name)} startet das Spiel.</small>`;
+  const st=roomStake(),pot=st?` · Pott ${fmtG(st*n)} Gala`:'';
+  if(r.mode==='private')el.innerHTML=net.isHost?`${n} Spieler im Raum${pot}<small>Teile den Code oder Link – dann „Starten“.</small>`:`<span class="spin"></span>Warte auf den Host<small>${esc(r.host_name)} startet das Spiel.</small>`;
   else if(r.mode==='ranked')el.innerHTML=n<2?'<span class="spin"></span>Suche Gegner …<small>Gegner mit ähnlich vielen Trophäen werden bevorzugt.</small>':`Gegner gefunden!<small>Start in ${left} s</small>`;
   else el.innerHTML=left?`Start in ${left} s<small>${n} von ${QUICK[r.mode].max} Spielern – freie Plätze übernehmen Bots.</small>`:`<span class="spin"></span>Gleich geht's los …`;
 }
@@ -697,8 +737,11 @@ function sysChat(t){addChat({sys:1,text:t})}
 $('chatF').onsubmit=e=>{e.preventDefault();const v=$('chatIn').value.trim();if(!v||!net)return;$('chatIn').value='';const p={id:me.id,n:me.username,text:v};addChat(p);net.ch.send({type:'broadcast',event:'chat',payload:p})};
 
 /* ---------- Online: Spiel ---------- */
-function hostStart(){
-  if(!net||net.started)return;
+async function hostStart(){
+  if(!net||net.started||net.starting)return;net.starting=true;
+  let pot=null;const stake=roomStake();
+  if(stake){const uids=net.members.slice(0,QUICK[net.room.mode].max).map(m=>m.id);try{const id=await rpc('create_pot',{p_code:net.code,p_stake:stake,p_players:uids});if(id)pot={id,stake,n:uids.length}}catch(e){console.warn('pot',e)}}
+  if(!net){return}net.starting=false;
   const r=net.room,S=net.settings,q=QUICK[r.mode];
   const humans=net.members.slice(0,q.max);
   const players=humans.map((m,i)=>({name:m.n,bot:false,uid:m.id,team:i%2}));
@@ -710,13 +753,20 @@ function hostStart(){
   if(players.length<2)players.push({name:'Bot Rot',bot:true,team:1});
   const mi=S.map>=0?S.map:Math.floor(Math.random()*E.MAPS.length);
   const {WW,WH}=E.worldDims(players.length,S.planets||30,cvW(),cvH(),false);
-  const cfg={map:mi,planets:S.planets||30,hold:S.hold??15,diff:S.diff??1,teams:r.mode==='teams',mode:r.mode,WW,WH,players};
+  const cfg={map:mi,planets:S.planets||30,hold:S.hold??15,diff:S.diff??1,teams:r.mode==='teams',mode:r.mode,WW,WH,players,pot};
   net.cfg=cfg;net.started=true;gameKind='online';rememberPlayers(players);
   net.ch.send({type:'broadcast',event:'start',payload:cfg});
   rpc('update_room',{p_code:net.code,p_status:'playing',p_count:humans.length,p_settings:null,p_public:null}).catch(()=>{});
   showGame();
   E.start({...cfg,role:'host',me:players.findIndex(p=>p.uid===me.id)});
   hint('Du spielst '+E.PNAME[Math.max(0,players.findIndex(p=>p.uid===me.id))]+' · Karte: '+E.MAPS[mi].n,3500);
+  payPot(cfg);
+}
+async function payPot(cfg){
+  if(!net)return;net.gBefore=me?me.gala|0:0;net.paid=false;
+  if(!cfg.pot||!me)return;
+  try{me=await rpc('pay_pot',{p_pot:cfg.pot.id});net.paid=true;renderGala();setTimeout(()=>hint(`Pott: ${fmtG(cfg.pot.stake*cfg.pot.n)} Gala – der Gewinner kassiert alles`,3000),3700)}
+  catch(e){setTimeout(()=>hint(String(e.message).includes('gala_low')?'Nicht genug Gala – du spielst ohne Einsatz mit':'Einsatz konnte nicht gezahlt werden',3200),3700)}
 }
 function clientStart(cfg){
   if(!net||!cfg||!Array.isArray(cfg.players))return;
@@ -725,6 +775,7 @@ function clientStart(cfg){
   showGame();
   E.start({...cfg,role:'client',me:slot});
   hint(slot<0?'Du schaust zu':'Du spielst '+E.PNAME[slot]+' · Karte: '+E.MAPS[cfg.map].n,3500);
+  if(slot>=0&&!(net.paid&&net.potId===(cfg.pot&&cfg.pot.id))){net.potId=cfg.pot&&cfg.pot.id;payPot(cfg)}
 }
 const cvW=()=>$('cv').clientWidth||390,cvH=()=>$('cv').clientHeight||760;
 function sendEmote(e){
